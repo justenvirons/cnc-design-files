@@ -1,5 +1,5 @@
 ---
-title: "State outlines and Michigan county results for the 2026 Blue Wave coasters"
+title: "State outlines and county Senate results (MI, TX, MS) for the 2026 Blue Wave coasters"
 author: "C. Scott Smith, PhD AICP"
 date: today
 format:
@@ -22,6 +22,11 @@ A second section downloads **Michigan county** geometries and joins them to
 county-level results from the **2026 U.S. Senate race** (Abdul El-Sayed vs.
 Mike Rogers), read from the Michigan Secretary of State's results export, with
 each candidate's share of the vote by county.
+
+A third section does the same for the 2026 U.S. Senate races in **Texas**
+(James Talarico vs. Ken Paxton) and **Mississippi** (Scott Colom vs. Cindy
+Hyde-Smith): county geometries, county results, a county table, and GeoJSON and
+SVG exports for each state.
 
 Notes on the choices below:
 
@@ -364,6 +369,299 @@ write_features_svg(filter(county_shapes, margin_pct > 0), svg_es, width_mm, fram
 
 tibble::tibble(file     = basename(c(svg_all, svg_es)),
                counties = c(nrow(county_shapes), sum(county_shapes$margin_pct > 0)))
+```
+
+## Texas and Mississippi counties and 2026 U.S. Senate results
+
+The same county workflow as Michigan, run for two more 2026 Senate races:
+
+- **Texas**: James Talarico (D) vs. Ken Paxton (R), 254 counties
+- **Mississippi**: Scott Colom (D) vs. Cindy Hyde-Smith (R, incumbent), with
+  Ty Pinkins (I) counted under "other", 82 counties
+
+For each state the chunks below download county geometries with tigris, read
+county results from a file in `data/`, build a county table and map, and export
+GeoJSON and SVG files named like the Michigan ones (`tx_...`, `ms_...`).
+
+### Results files
+
+Unlike Michigan, neither state publishes a single statewide county-by-candidate
+text export in a fixed layout, so each state reads a simple CSV saved in `data/`:
+
+| State | File | Source |
+|---|---|---|
+| Texas | `data/tx_senate_2026_results_raw.csv` | Texas Secretary of State, Election Night Results, U.S. Senator, county view (<https://results.texas-election.com/races>); the official canvass is under *Election Results* at <https://www.sos.state.tx.us/elections/historical/index.shtml> |
+| Mississippi | `data/ms_senate_2026_results_raw.csv` | Mississippi Secretary of State, 2026 general election results by county (<https://www.sos.ms.gov/elections-voting/election-results>), certified November 2026 |
+
+Either of two layouts is accepted (column names are not case sensitive, and
+extra columns are ignored):
+
+- **long**: one row per candidate per county, with columns `county`,
+  `candidate` and `votes`
+- **wide**: one row per county, with a `county` column and one vote column per
+  candidate (for example `county,Talarico,Paxton,Libertarian,Write-in`)
+
+Candidates are matched on last name (`Talarico` / `Paxton`, `Colom` /
+`Hyde-Smith`); every other candidate and write-in is counted as "other". County
+names are matched to the tigris names, ignoring case, spaces and punctuation
+(so `DEWITT`, `De Witt` and `DeWitt` all match), and the code stops if any
+county is missing or unmatched.
+
+### Helpers
+
+```{r}
+#| label: txms-helpers
+
+senate_specs <- tibble::tribble(
+  ~abbr, ~state,        ~crs, ~n_counties, ~dem,       ~rep,         ~dem_label, ~rep_label,
+  "TX",  "Texas",       3083, 254,         "talarico", "paxton",     "Talarico", "Paxton",
+  "MS",  "Mississippi", 3814, 82,          "colom",    "hyde_smith", "Colom",    "Hyde-Smith"
+)   # 3083 = Texas Centric Albers Equal Area; 3814 = NAD83 / Mississippi TM
+
+norm_name <- function(x) tolower(gsub("[^A-Za-z]", "", x))
+
+# Read a results CSV (long or wide) -> county, candidate, votes
+read_results <- function(file) {
+  x <- read.csv(file, check.names = FALSE, strip.white = TRUE, colClasses = "character")
+  names(x) <- tolower(trimws(names(x)))
+  stopifnot("results file needs a 'county' column" = "county" %in% names(x))
+  if (!all(c("candidate", "votes") %in% names(x))) {        # wide -> long
+    x <- tidyr::pivot_longer(x, -county, names_to = "candidate", values_to = "votes")
+  }
+  x |>
+    filter(!grepl("^\\s*(total|statewide|all)", county, ignore.case = TRUE)) |>
+    transmute(county,
+              candidate,
+              votes = as.integer(gsub("[^0-9]", "", votes))) |>
+    filter(!is.na(votes))
+}
+
+# County geometries joined to results, with shares, margin and winner
+build_senate_counties <- function(spec, out_dir) {
+  geo <- counties(state = spec$abbr, cb = TRUE, resolution = "500k", year = 2023) |>
+    st_transform(spec$crs) |>
+    select(GEOID, county = NAME, geometry) |>
+    arrange(county)
+  stopifnot(nrow(geo) == spec$n_counties)
+
+  raw_file <- file.path(out_dir, "data", sprintf("%s_senate_2026_results_raw.csv", tolower(spec$abbr)))
+  dem_pat  <- norm_name(spec$dem_label)
+  rep_pat  <- norm_name(spec$rep_label)
+
+  results <- read_results(raw_file) |>
+    mutate(who = case_when(grepl(dem_pat, norm_name(candidate)) ~ "dem_votes",
+                           grepl(rep_pat, norm_name(candidate)) ~ "rep_votes",
+                           .default = "other_votes"),
+           key = norm_name(county)) |>
+    group_by(key, who) |>
+    summarise(votes = sum(votes), .groups = "drop") |>
+    tidyr::pivot_wider(names_from = who, values_from = votes, values_fill = 0L)
+  for (v in c("dem_votes", "rep_votes", "other_votes")) {
+    if (!v %in% names(results)) results[[v]] <- 0L
+  }
+
+  # every county matched, no extras
+  unmatched <- setdiff(results$key, norm_name(geo$county))
+  missing   <- setdiff(norm_name(geo$county), results$key)
+  if (length(unmatched) || length(missing)) {
+    stop(spec$state, ": unmatched counties in results file: ", paste(unmatched, collapse = ", "),
+         "; counties with no results: ", paste(missing, collapse = ", "))
+  }
+  stopifnot(sum(results$dem_votes) > 0, sum(results$rep_votes) > 0)
+
+  geo |>
+    mutate(key = norm_name(county)) |>
+    left_join(results, by = "key") |>
+    select(-key) |>
+    mutate(total_votes = dem_votes + rep_votes + other_votes,
+           dem_pct     = 100 * dem_votes / total_votes,
+           rep_pct     = 100 * rep_votes / total_votes,
+           margin_pct  = dem_pct - rep_pct,                   # + = Democrat ahead
+           winner      = case_when(margin_pct > 0 ~ spec$dem_label,
+                                   margin_pct < 0 ~ spec$rep_label,
+                                   .default = NA_character_))
+}
+
+# dem_/rep_ columns -> candidate names, as in the Michigan files
+name_cols <- function(x, spec) {
+  rename_with(x, \(n) sub("^dem_", paste0(spec$dem, "_"), sub("^rep_", paste0(spec$rep, "_"), n)))
+}
+
+senate_cols <- c("GEOID", "county", "dem_votes", "rep_votes", "other_votes", "total_votes",
+                 "dem_pct", "rep_pct", "margin_pct", "winner")
+
+# statewide totals from the county rows
+state_totals <- function(x, spec) {
+  x |>
+    st_drop_geometry() |>
+    summarise(counties    = n(),
+              dem_votes   = sum(dem_votes),
+              rep_votes   = sum(rep_votes),
+              other_votes = sum(other_votes),
+              total_votes = sum(total_votes)) |>
+    mutate(dem_pct = round(100 * dem_votes / total_votes, 2),
+           rep_pct = round(100 * rep_votes / total_votes, 2)) |>
+    name_cols(spec)
+}
+
+# county table, sorted from the Democrat's best county down
+county_table <- function(x, spec) {
+  x |>
+    st_drop_geometry() |>
+    transmute(county, dem_votes, dem_pct = round(dem_pct, 1),
+              rep_votes, rep_pct = round(rep_pct, 1),
+              margin_pct = round(margin_pct, 1), winner) |>
+    arrange(desc(margin_pct)) |>
+    name_cols(spec)
+}
+
+senate_map <- function(x, spec) {
+  lim <- max(abs(x$margin_pct))
+  pal <- colorRampPalette(c("#b2182b", "#f7f7f7", "#2166ac"))(21)   # R - even - D
+  plot(x["margin_pct"], pal = pal, breaks = seq(-lim, lim, length.out = 22),
+       border = "white", lwd = 0.3,
+       main = sprintf("2026 U.S. Senate, %s: %s minus %s, pct. points",
+                      spec$state, spec$dem_label, spec$rep_label))
+}
+
+# Write the CSV summary, the two GeoJSON files and the two SVG files for a state
+export_senate_counties <- function(x, spec, out_dir) {
+  ab   <- tolower(spec$abbr)
+  data <- file.path(out_dir, "data")
+
+  # tidy county summary
+  x |>
+    st_drop_geometry() |>
+    select(all_of(senate_cols)) |>
+    name_cols(spec) |>
+    write.csv(file.path(data, sprintf("%s_senate_2026_by_county.csv", ab)), row.names = FALSE)
+
+  # GeoJSON, WGS84
+  geo_out <- x |>
+    select(all_of(senate_cols)) |>
+    mutate(across(ends_with("_pct"), \(v) round(v, 2))) |>
+    name_cols(spec) |>
+    st_transform(4326)
+  lead <- geo_out$margin_pct > 0
+
+  files <- c(all = sprintf("%s_counties_senate_2026", ab),
+             dem = sprintf("%s_counties_%s_advantage_2026", ab, spec$dem))
+  st_write(geo_out, file.path(data, paste0(files[["all"]], ".geojson")),
+           driver = "GeoJSON", delete_dsn = TRUE, quiet = TRUE)
+  st_write(geo_out[lead, ], file.path(data, paste0(files[["dem"]], ".geojson")),
+           driver = "GeoJSON", delete_dsn = TRUE, quiet = TRUE)
+
+  # SVG: drop county parts off the main state outline, simplify, shared frame
+  main <- states_cb |>
+    filter(STUSPS == spec$abbr) |>
+    st_transform(spec$crs) |>
+    keep_main_parts(min_part_frac)
+  shapes <- x |>
+    select(GEOID, county, margin_pct) |>
+    st_cast("POLYGON", warn = FALSE)
+  shapes <- shapes[lengths(st_intersects(shapes, main)) > 0, ] |>
+    group_by(GEOID, county, margin_pct) |>
+    summarise(.groups = "drop")
+  if (simplify_m > 0) {
+    shapes <- st_simplify(shapes, preserveTopology = TRUE, dTolerance = simplify_m)
+  }
+  frame <- st_bbox(shapes)
+  write_features_svg(shapes, file.path(data, paste0(files[["all"]], ".svg")), width_mm, frame)
+  write_features_svg(filter(shapes, margin_pct > 0),
+                     file.path(data, paste0(files[["dem"]], ".svg")), width_mm, frame)
+
+  tibble::tibble(file     = c(paste0(files, ".geojson"), paste0(files, ".svg")),
+                 counties = c(nrow(geo_out), sum(lead), nrow(shapes), sum(shapes$margin_pct > 0)))
+}
+```
+
+### Texas
+
+```{r}
+#| label: tx-senate
+
+tx_spec   <- filter(senate_specs, abbr == "TX")
+tx_senate <- build_senate_counties(tx_spec, out_dir)
+state_totals(tx_senate, tx_spec)
+```
+
+#### County table
+
+```{r}
+#| label: tx-senate-table
+
+county_table(tx_senate, tx_spec)
+```
+
+#### Map
+
+```{r}
+#| label: tx-senate-map
+#| fig-width: 7
+#| fig-height: 7
+
+senate_map(tx_senate, tx_spec)
+```
+
+#### GeoJSON and SVG export
+
+Written to `data/`, with the same attributes and SVG layout as the Michigan
+files (each county its own closed path, `id` = county name, both SVGs in the
+full-Texas frame):
+
+- `tx_senate_2026_by_county.csv` - county summary table
+- `tx_counties_senate_2026.geojson` / `.svg` - all 254 counties
+- `tx_counties_talarico_advantage_2026.geojson` / `.svg` - counties where
+  Talarico led Paxton
+
+```{r}
+#| label: tx-senate-export
+
+export_senate_counties(tx_senate, tx_spec, out_dir)
+```
+
+### Mississippi
+
+```{r}
+#| label: ms-senate
+
+ms_spec   <- filter(senate_specs, abbr == "MS")
+ms_senate <- build_senate_counties(ms_spec, out_dir)
+state_totals(ms_senate, ms_spec)
+```
+
+#### County table
+
+```{r}
+#| label: ms-senate-table
+
+county_table(ms_senate, ms_spec)
+```
+
+#### Map
+
+```{r}
+#| label: ms-senate-map
+#| fig-width: 5
+#| fig-height: 8
+
+senate_map(ms_senate, ms_spec)
+```
+
+#### GeoJSON and SVG export
+
+- `ms_senate_2026_by_county.csv` - county summary table
+- `ms_counties_senate_2026.geojson` / `.svg` - all 82 counties
+- `ms_counties_colom_advantage_2026.geojson` / `.svg` - counties where Colom led
+  Hyde-Smith
+
+The Gulf barrier islands (Ship, Horn, Petit Bois) are dropped from the SVGs by
+the same island rule as the outlines.
+
+```{r}
+#| label: ms-senate-export
+
+export_senate_counties(ms_senate, ms_spec, out_dir)
 ```
 
 ## Congress by party, 2024 vs. 2026
