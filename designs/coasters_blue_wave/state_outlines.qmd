@@ -202,14 +202,17 @@ most counties and more in Wayne, Oakland and Ottawa; all five races now use
 #| label: county-race-helpers
 
 race_specs <- tibble::tribble(
-  ~race_id,  ~abbr, ~state,        ~office,    ~crs, ~n_counties, ~dem,       ~rep,         ~dem_label, ~rep_label,
-  "SEN-MI",  "MI",  "Michigan",    "senate",   3078, 83,          "el_sayed", "rogers",     "El-Sayed", "Rogers",
-  "SEN-TX",  "TX",  "Texas",       "senate",   3083, 254,         "talarico", "paxton",     "Talarico", "Paxton",
-  "SEN-MS",  "MS",  "Mississippi", "senate",   3814, 82,          "colom",    "hyde_smith", "Colom",    "Hyde-Smith",
-  "GOV-MI",  "MI",  "Michigan",    "governor", 3078, 83,          "benson",   "james",      "Benson",   "James",
-  "GOV-TX",  "TX",  "Texas",       "governor", 3083, 254,         "hinojosa", "abbott",     "Hinojosa", "Abbott"
+  ~race_id,  ~abbr, ~state,        ~office,    ~crs, ~res,   ~n_counties, ~dem,       ~rep,         ~dem_label, ~rep_label,
+  "SEN-MI",  "MI",  "Michigan",    "senate",   3078, "500k", 83,          "el_sayed", "rogers",     "El-Sayed", "Rogers",
+  "SEN-TX",  "TX",  "Texas",       "senate",   3083, "20m",  254,         "talarico", "paxton",     "Talarico", "Paxton",
+  "SEN-MS",  "MS",  "Mississippi", "senate",   3814, "500k", 82,          "colom",    "hyde_smith", "Colom",    "Hyde-Smith",
+  "GOV-MI",  "MI",  "Michigan",    "governor", 3078, "500k", 83,          "benson",   "james",      "Benson",   "James",
+  "GOV-TX",  "TX",  "Texas",       "governor", 3083, "20m",  254,         "hinojosa", "abbott",     "Hinojosa", "Abbott"
 )   # CRS: 3083 Texas Centric Albers Equal Area; 3814 NAD83 / Mississippi TM;
     #      3078 NAD83 / Michigan Oblique Mercator
+    # res: tigris cartographic boundary resolution for the counties. Texas uses
+    #      "20m", the most generalized file, so its 254 small counties stay
+    #      simple at coaster size; Michigan and Mississippi use "500k".
 
 ctm_counties <- read.csv(file.path(out_dir, "data", "counties.csv"),
                          colClasses = c(fips = "character"), encoding = "UTF-8")
@@ -217,7 +220,7 @@ ctm_races    <- read.csv(file.path(out_dir, "data", "races.csv"), encoding = "UT
 
 # County geometries joined to one race's results, with shares, margin and winner
 build_race_counties <- function(spec) {
-  geo <- counties(state = spec$abbr, cb = TRUE, resolution = "500k", year = 2023) |>
+  geo <- counties(state = spec$abbr, cb = TRUE, resolution = spec$res, year = 2023) |>
     st_transform(spec$crs) |>
     select(GEOID, county = NAME, geometry) |>
     arrange(county)
@@ -340,14 +343,18 @@ export_race_counties <- function(x, spec) {
     mutate(across(ends_with("_pct"), \(v) round(v, 2))) |>
     name_cols(spec) |>
     st_transform(4326)
-  lead <- geo_out$margin_pct > 0
-
+  # county subsets: all, Democrat ahead, Republican ahead
+  keep <- list(all = \(m) rep(TRUE, length(m)),
+               dem = \(m) m > 0,
+               rep = \(m) m < 0)
   files <- c(all = sprintf("%s_counties_%s_2026", ab, spec$office),
-             dem = sprintf("%s_counties_%s_advantage_2026", ab, spec$dem))
-  st_write(geo_out, file.path(data, paste0(files[["all"]], ".geojson")),
-           driver = "GeoJSON", delete_dsn = TRUE, quiet = TRUE)
-  st_write(geo_out[lead, ], file.path(data, paste0(files[["dem"]], ".geojson")),
-           driver = "GeoJSON", delete_dsn = TRUE, quiet = TRUE)
+             dem = sprintf("%s_counties_%s_advantage_2026", ab, spec$dem),
+             rep = sprintf("%s_counties_%s_advantage_2026", ab, spec$rep))
+  for (k in names(files)) {
+    st_write(geo_out[keep[[k]](geo_out$margin_pct), ],
+             file.path(data, paste0(files[[k]], ".geojson")),
+             driver = "GeoJSON", delete_dsn = TRUE, quiet = TRUE)
+  }
 
   # SVG: drop county parts off the main state outline, simplify, shared frame
   main <- states_cb |>
@@ -364,24 +371,29 @@ export_race_counties <- function(x, spec) {
     shapes <- st_simplify(shapes, preserveTopology = TRUE, dTolerance = simplify_m)
   }
   frame <- st_bbox(shapes)
-  write_features_svg(shapes, file.path(data, paste0(files[["all"]], ".svg")), width_mm, frame)
-  write_features_svg(filter(shapes, margin_pct > 0),
-                     file.path(data, paste0(files[["dem"]], ".svg")), width_mm, frame)
+  for (k in names(files)) {
+    write_features_svg(shapes[keep[[k]](shapes$margin_pct), ],
+                       file.path(data, paste0(files[[k]], ".svg")), width_mm, frame)
+  }
 
-  tibble::tibble(file     = c(paste0(files, ".geojson"), paste0(files, ".svg")),
-                 counties = c(nrow(geo_out), sum(lead), nrow(shapes), sum(shapes$margin_pct > 0)))
+  tibble::tibble(
+    file     = c(paste0(files, ".geojson"), paste0(files, ".svg")),
+    counties = c(vapply(keep, \(f) sum(f(geo_out$margin_pct)), integer(1)),
+                 vapply(keep, \(f) sum(f(shapes$margin_pct)), integer(1))))
 }
 ```
 
 Each race below writes to `data/` a county summary CSV, and a GeoJSON and an
-SVG file for all counties and for only the counties where the Democrat led
-(`margin_pct > 0`). The GeoJSON files are in WGS84 longitude/latitude
+SVG file for all counties, for only the counties where the Democrat led
+(`margin_pct > 0`), and for only the counties where the Republican led
+(`margin_pct < 0`). The GeoJSON files are in WGS84 longitude/latitude
 (EPSG:4326), with the county vote totals, shares, margin and winner as
 attributes. The SVGs are sized in millimetres (`width_mm` wide) for Carbide
 Create: each county is its own closed path (`id` = county name), and both of a race's SVGs share the full-state frame so
 they line up when overlaid. Offshore island parts (Texas and Mississippi
 barrier islands, Isle Royale, Beaver Island) are dropped by the same island
-rule as the outlines.
+rule as the outlines. Texas counties come from the most generalized cartographic
+boundary file (`resolution = "20m"`); Michigan and Mississippi use `"500k"`.
 
 ### Michigan: U.S. Senate
 
@@ -389,6 +401,8 @@ rule as the outlines.
 - `mi_counties_senate_2026.geojson` / `.svg` - all 83 counties
 - `mi_counties_el_sayed_advantage_2026.geojson` / `.svg` - counties where
   El-Sayed led Rogers
+- `mi_counties_rogers_advantage_2026.geojson` / `.svg` - counties where
+  Rogers led El-Sayed
 
 ```{r}
 #| label: mi-senate
@@ -424,6 +438,8 @@ export_race_counties(mi_senate, mi_sen_spec)
 - `tx_counties_senate_2026.geojson` / `.svg` - all 254 counties
 - `tx_counties_talarico_advantage_2026.geojson` / `.svg` - counties where
   Talarico led Paxton
+- `tx_counties_paxton_advantage_2026.geojson` / `.svg` - counties where
+  Paxton led Talarico
 
 ```{r}
 #| label: tx-senate
@@ -459,6 +475,8 @@ export_race_counties(tx_senate, tx_sen_spec)
 - `ms_counties_senate_2026.geojson` / `.svg` - all 82 counties
 - `ms_counties_colom_advantage_2026.geojson` / `.svg` - counties where Colom
   led Hyde-Smith
+- `ms_counties_hyde_smith_advantage_2026.geojson` / `.svg` - counties where
+  Hyde-Smith led Colom
 
 ```{r}
 #| label: ms-senate
@@ -494,6 +512,8 @@ export_race_counties(ms_senate, ms_sen_spec)
 - `mi_counties_governor_2026.geojson` / `.svg` - all 83 counties
 - `mi_counties_benson_advantage_2026.geojson` / `.svg` - counties where Benson
   led James
+- `mi_counties_james_advantage_2026.geojson` / `.svg` - counties where
+  James led Benson
 
 ```{r}
 #| label: mi-governor
@@ -529,6 +549,8 @@ export_race_counties(mi_governor, mi_gov_spec)
 - `tx_counties_governor_2026.geojson` / `.svg` - all 254 counties
 - `tx_counties_hinojosa_advantage_2026.geojson` / `.svg` - counties where
   Hinojosa led Abbott
+- `tx_counties_abbott_advantage_2026.geojson` / `.svg` - counties where
+  Abbott led Hinojosa
 
 ```{r}
 #| label: tx-governor
