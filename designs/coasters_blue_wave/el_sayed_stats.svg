@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- Created with Inkscape (http://www.inkscape.org/) -->
+
+<svg
+   width="210mm"
+   height="297mm"
+   viewBox="0 0 210 297"
+   version="1.1"
+   id="svg1"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <sodipodi:namedview
+     id="namedview1"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:document-units="mm"
+     inkscape:zoom="0.65477694"
+     inkscape:cx="396.31817"
+     inkscape:cy="561.25984"
+     inkscape:window-width="1920"
+     inkscape:window-height="974"
+     inkscape:window-x="2869"
+     inkscape:window-y="870"
+     inkscape:window-maximized="1"
+     inkscape:current-layer="layer1">
+    <inkscape:page
+       x="0"
+       y="0"
+       width="210"
+       height="297"
+       id="page2"
+       margin="0"
+       bleed="0" />
+  </sodipodi:namedview>
+  <defs
+     id="defs1" />
+  <g
+     inkscape:label="Layer 1"
+     inkscape:groupmode="layer"
+     id="layer1">
+    <g
+       inkscape:label="Hershey Text"
+       style="fill:none;stroke:#000000;stroke-linecap:round;stroke-linejoin:round"
+       id="g43">
+      <g
+         transform="translate(56.9755,101.424)"
+         id="g42">
+        <path
+           d="m 220,504 v 32 l 32,62 32,32 62,32 h 126 l 64,-32 31,-32 31,-62 V 472 L 567,410 504,315 189,0 h 441"
+           style="stroke-width:0.2768in"
+           transform="scale(0.00987777,-0.00987777)"
+           id="path34" />
+        <path
+           d="m 252,126 -32,-31.5 -31,31.5 31,32 32,-32 V 63 L 189,0"
+           style="stroke-width:0.2768in"
+           transform="matrix(0.00987777,0,0,-0.00987777,6.223,0)"
+           id="path35" />
+        <path
+           d="M 567,662 H 252 l -32,-284 32,32 94,31 h 95 l 95,-31 62,-64 32,-94 V 189 L 598,94.5 536,31.5 441,0 H 346 L 252,31.5 220,63 189,126"
+           style="stroke-width:0.2768in"
+           transform="matrix(0.00987777,0,0,-0.00987777,8.71219,0)"
+           id="path36" />
+        <path
+           d="m 220,504 v 32 l 32,62 32,32 62,32 h 126 l 64,-32 31,-32 31,-62 V 472 L 567,410 504,315 189,0 h 441"
+           style="stroke-width:0.2768in"
+           transform="matrix(0.00987777,0,0,-0.00987777,14.9352,0)"
+           id="path37" />
+        <path
+           d="m 284,536 62,31 95,95 V 0"
+           style="stroke-width:0.2768in"
+           transform="matrix(0.00987777,0,0,-0.00987777,21.1582,0)"
+           id="path38" />
+        <path
+           d="m 252,126 -32,-31.5 -31,31.5 31,32 32,-32 V 63 L 189,0"
+           style="stroke-width:0.2768in"
+           transform="matrix(0.00987777,0,0,-0.00987777,27.3812,0)"
+           id="path39" />
+        <path
+           d="m 598,441 -31,-95 -63,-62 -94,-32 h -32 l -94,32 -64,62 -31,95 v 31 l 31,95 64,63 94,32 h 32 l 94,-32 63,-63 31,-126 V 284 L 567,126 504,31.5 410,0 h -64 l -94,31.5 -32,63"
+           style="stroke-width:0.2768in"
+           transform="matrix(0.00987777,0,0,-0.00987777,29.8704,0)"
+           id="path40" />
+        <path
+           d="M 378,662 284,630 220,536 189,378 V 284 L 220,126 284,31.5 378,0 h 63 l 95,31.5 62,94.5 32,158 v 94 l -32,158 -62,94 -95,32 h -63"
+           style="stroke-width:0.2768in"
+           transform="matrix(0.00987777,0,0,-0.00987777,36.0934,0)"
+           id="path41" />
+        <path
+           d="m 346,662 -94,-32 -32,-63 v -63 l 32,-63 63,-31 126,-32 95,-32 62,-62 32,-64 V 126 L 598,63 567,31.5 472,0 H 346 L 252,31.5 220,63 189,126 v 94 l 31,64 64,62 94,32 126,32 63,31 31,63 v 63 l -31,63 -95,32 H 346"
+           style="stroke-width:0.2768in"
+           transform="matrix(0.00987777,0,0,-0.00987777,42.3164,0)"
+           id="path42" />
+      </g>
+    </g>
+    <g
+       inkscape:label="Hershey Text"
+       style="fill:none;stroke:#000000;stroke-linecap:round;stroke-linejoin:round"
+       id="g49">
+      <g
+         transform="translate(56.4126,89.1762)"
+         id="g48">
+        <path
+           d="M 567,662 H 252 l -32,-284 32,32 94,31 h 95 l 95,-31 62,-64 32,-94 V 189 L 598,94.5 536,31.5 441,0 H 346 L 252,31.5 220,63 189,126"
+           style="stroke-width:0.2768in"
+           transform="scale(0.00987777,-0.00987777)"
+           id="path43" />
+        <path
+           d="m 220,504 v 32 l 32,62 32,32 62,32 h 126 l 64,-32 31,-32 31,-62 V 472 L 567,410 504,315 189,0 h 441"
+           style="stroke-width:0.2768in"
+           transform="matrix(0.00987777,0,0,-0.00987777,6.223,0)"
+           id="path44" />
+        <path
+           d="m 220,158 -31,-32 31,-31.5 32,31.5 -32,32"
+           style="stroke-width:0.2768in"
+           transform="matrix(0.00987777,0,0,-0.00987777,12.446,0)"
+           id="path45" />
+        <path
+           d="M 567,662 H 252 l -32,-284 32,32 94,31 h 95 l 95,-31 62,-64 32,-94 V 189 L 598,94.5 536,31.5 441,0 H 346 L 252,31.5 220,63 189,126"
+           style="stroke-width:0.2768in"
+           transform="matrix(0.00987777,0,0,-0.00987777,14.9352,0)"
+           id="path46" />
+        <path
+           d="m 598,567 -31,63 -95,32 H 410 L 315,630 252,536 220,378 V 220 L 252,94.5 315,31.5 410,0 h 31 l 95,31.5 62,63 32,94.5 v 31 l -32,95 -62,63 -95,32 h -31 l -95,-32 -63,-63 -32,-95"
+           style="stroke-width:0.2768in"
+           transform="matrix(0.00987777,0,0,-0.00987777,21.1582,0)"
+           id="path47" />
+        <path
+           d="M 756,662 189,0 m 157,662 64,-64 v -62 l -32,-64 -63,-31 h -63 l -63,63 v 63 l 31,63 64,32 h 62 l 64,-32 94,-32 h 94 l 95,32 63,32 M 630,220 567,189 536,126 V 63 L 598,0 h 64 l 62,31.5 32,63 V 158 l -63,62 h -63"
+           style="stroke-width:0.2768in"
+           transform="matrix(0.00987777,0,0,-0.00987777,27.3812,0)"
+           id="path48" />
+      </g>
+    </g>
+  </g>
+</svg>
