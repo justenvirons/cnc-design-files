@@ -692,6 +692,89 @@ writeLines(c(
 c(width_mm = size_w, height_mm = size_h)
 ```
 
+## State legislature by party, before vs. after 2026
+
+Four bar charts, one per chamber and time: Senate before, Senate after, House
+before, House after. Each chart has two bars, Democratic and Republican, and
+each is exported as its own SVG in this folder:
+
+- `legislature_senate_before.svg`, `legislature_senate_after.svg`
+- `legislature_house_before.svg`, `legislature_house_after.svg`
+
+Like the pie charts above, the SVGs are plain line geometry sized in
+millimetres, with no labels or text. Each bar is a closed rectangle with its own
+`id` (for example `senate_after_democratic`), so it can be selected and pocketed
+on its own. Bar height is the party's share of the chamber, and all four charts
+use the same scale and the same canvas size, so they line up side by side.
+Bars run Democratic on the left, Republican on the right.
+
+```{r}
+#| label: legislature-party-bars
+
+legislature <- tibble::tribble(
+  ~chamber, ~time,    ~party,       ~seats,
+  "Senate", "before", "Democratic", 13,
+  "Senate", "before", "Republican", 17,
+  "Senate", "after",  "Democratic", 20,
+  "Senate", "after",  "Republican", 10,
+  "House",  "before", "Democratic", 27,
+  "House",  "before", "Republican", 33,
+  "House",  "after",  "Democratic", 37,
+  "House",  "after",  "Republican", 23
+) |>
+  group_by(chamber, time) |>
+  mutate(share = seats / sum(seats)) |>
+  ungroup()
+
+# Layout (mm) --------------------------------------------------------------
+bar_w_mm     <- 10    # width of each bar
+bar_gap_mm   <- 4     # space between the two bars
+full_h_mm    <- 40    # bar height for 100% of the seats
+bar_margin   <- 2     # space around the bars
+bar_line_mm  <- 0.3   # stroke width (display only)
+
+bar_parties <- c("Democratic", "Republican")
+max_share   <- max(legislature$share)
+chart_w <- 2 * bar_margin + 2 * bar_w_mm + bar_gap_mm
+chart_h <- 2 * bar_margin + max_share * full_h_mm
+base_y  <- chart_h - bar_margin          # bars stand on a common baseline
+
+rect_d <- function(x, y, w, h)
+  sprintf("M%.3f,%.3f L%.3f,%.3f L%.3f,%.3f L%.3f,%.3f Z", x, y, x + w, y, x + w, y + h, x, y + h)
+
+bar_files <- legislature |>
+  distinct(chamber, time) |>
+  mutate(file = file.path(out_dir, sprintf("legislature_%s_%s.svg", tolower(chamber), time)))
+
+for (i in seq_len(nrow(bar_files))) {
+  ch <- bar_files$chamber[i]; tm <- bar_files$time[i]
+  d <- legislature |>
+    filter(chamber == ch, time == tm) |>
+    mutate(party = factor(party, levels = bar_parties)) |>
+    arrange(party)
+
+  paths <- vapply(seq_len(nrow(d)), function(k) {
+    h <- d$share[k] * full_h_mm
+    x <- bar_margin + (k - 1) * (bar_w_mm + bar_gap_mm)
+    sprintf('  <path id="%s_%s_%s" d="%s"/>', tolower(ch), tm, tolower(d$party[k]),
+            rect_d(x, base_y - h, bar_w_mm, h))
+  }, character(1))
+
+  writeLines(c(
+    '<?xml version="1.0" encoding="UTF-8" standalone="no"?>',
+    sprintf(paste0('<svg xmlns="http://www.w3.org/2000/svg" version="1.1" ',
+                   'width="%.3fmm" height="%.3fmm" viewBox="0 0 %.3f %.3f">'),
+            chart_w, chart_h, chart_w, chart_h),
+    sprintf('<g fill="none" stroke="black" stroke-width="%.2f" stroke-linejoin="round">', bar_line_mm),
+    paths,
+    "</g>",
+    "</svg>"), bar_files$file[i])
+}
+
+legislature |> select(chamber, time, party, seats, share)
+c(width_mm = chart_w, height_mm = chart_h)
+```
+
 ## Alberta Referendum
 
 On 19 October 2026 Alberta voted on ten referendum questions. **Question 10**
