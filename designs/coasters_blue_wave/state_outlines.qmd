@@ -753,15 +753,22 @@ divisions are split into thirds by Option 2 share (`dplyr::ntile()`), giving
 `low`, `moderate` and `high` groups of nearly equal size.
 
 The code uses dplyr pipelines throughout, with purrr and stringr helpers.
+The section is self-contained (its own libraries, paths and SVG writers), so
+its chunks can be run on their own without the state and county chunks above.
 
 ### Download and join
 
 ```{r}
 #| label: ab-referendum-data
 
+# This section is self-contained: it needs none of the chunks above, so it can
+# be run on its own in RStudio.
+library(sf)
+library(dplyr)
 library(purrr)
 library(stringr)
 
+out_dir     <- here::here("designs", "coasters_blue_wave")
 ab_data     <- file.path(out_dir, "data")
 ab_zip      <- file.path(ab_data, "ab_2019_ed_boundaries.zip")
 ab_xlsx     <- file.path(ab_data, "ab_referendum_2026_q10_by_ed.xlsx")
@@ -860,7 +867,60 @@ shapefile is very detailed (~12 MB as GeoJSON), so the GeoJSON is simplified by
 ```{r}
 #| label: ab-referendum-helpers
 
-ab_geojson_simplify_m <- 50
+ab_geojson_simplify_m <- 50    # GeoJSON simplification, metres
+ab_svg_simplify_m     <- 250   # SVG simplification, metres (0 = none)
+
+# SVG writers ---------------------------------------------------------------
+# Rings of a projected (metres) geometry as SVG path data, placed in `frame`
+# (an st_bbox) and scaled to mm; SVG y runs downward
+ab_path_d <- function(geom, frame, scale) {
+  geom |>
+    st_geometry() |>
+    st_cast("MULTIPOLYGON") |>
+    st_cast("POLYGON") |>
+    st_coordinates() |>
+    as.data.frame() |>
+    mutate(px = (X - frame[["xmin"]]) * scale,
+           py = (frame[["ymax"]] - Y) * scale,
+           pt = sprintf("%.3f,%.3f", px, py)) |>
+    group_by(L2, L1) |>
+    summarise(d = str_c("M", first(pt), " L", str_c(pt[-1], collapse = " "), " Z"),
+              .groups = "drop") |>
+    pull(d) |>
+    str_c(collapse = " ")
+}
+
+ab_svg_open <- function(width_mm, height_mm) {
+  c('<?xml version="1.0" encoding="UTF-8" standalone="no"?>',
+    sprintf(paste0('<svg xmlns="http://www.w3.org/2000/svg" version="1.1" ',
+                   'width="%.3fmm" height="%.3fmm" viewBox="0 0 %.3f %.3f">'),
+            width_mm, height_mm, width_mm, height_mm))
+}
+
+# One filled path for the whole area (like the *_outline.svg files above)
+ab_write_outline_svg <- function(area, file, frame, width_mm) {
+  scale <- width_mm / (frame[["xmax"]] - frame[["xmin"]])
+  h_mm  <- (frame[["ymax"]] - frame[["ymin"]]) * scale
+  writeLines(c(ab_svg_open(width_mm, h_mm),
+               sprintf('  <path d="%s" fill="black" fill-rule="evenodd" stroke="none"/>',
+                       ab_path_d(area, frame, scale)),
+               "</svg>"), file)
+  c(width_mm = width_mm, height_mm = h_mm)
+}
+
+# One closed outline path per division (id = division name)
+ab_write_features_svg <- function(eds, file, frame, width_mm) {
+  scale <- width_mm / (frame[["xmax"]] - frame[["xmin"]])
+  h_mm  <- (frame[["ymax"]] - frame[["ymin"]]) * scale
+  paths <- eds |>
+    mutate(d = map_chr(st_geometry(eds), \(g) ab_path_d(g, frame, scale))) |>
+    st_drop_geometry() |>
+    transmute(path = sprintf('  <path id="%s" d="%s"/>', division, d)) |>
+    pull(path)
+  writeLines(c(ab_svg_open(width_mm, h_mm),
+               '<g fill="none" stroke="black" stroke-width="0.1" stroke-linejoin="round">',
+               paths, "</g>", "</svg>"), file)
+}
 
 ab_write_geojson <- function(x, file) {
   st_write(x, file, driver = "GeoJSON", delete_dsn = TRUE, quiet = TRUE,
@@ -891,21 +951,21 @@ export_ab_area <- function(eds, prefix, outline, height_mm = NULL, width_mm = 45
   # SVGs --------------------------------------------------------------------
   shapes <- eds |>
     select(division, level) |>
-    st_simplify(preserveTopology = TRUE, dTolerance = simplify_m)
+    st_simplify(preserveTopology = TRUE, dTolerance = ab_svg_simplify_m)
   area <- eds |>
     summarise(geometry = st_union(geometry)) |>
-    st_simplify(preserveTopology = TRUE, dTolerance = simplify_m)
+    st_simplify(preserveTopology = TRUE, dTolerance = ab_svg_simplify_m)
   frame <- st_bbox(area)
   if (!is.null(height_mm)) {
     width_mm <- height_mm * as.numeric(frame["xmax"] - frame["xmin"]) /
                             as.numeric(frame["ymax"] - frame["ymin"])
   }
 
-  dims <- write_state_svg(area, file.path(out_dir, outline), width_mm)
+  dims <- ab_write_outline_svg(area, file.path(out_dir, outline), frame, width_mm)
   walk(ab_levels, \(lv) shapes |>
          filter(level == lv) |>
-         write_features_svg(file.path(ab_data, str_glue("{prefix}_separation_{lv}_2026.svg")),
-                            width_mm, frame, id_col = "division"))
+         ab_write_features_svg(file.path(ab_data, str_glue("{prefix}_separation_{lv}_2026.svg")),
+                               frame, width_mm))
 
   svg_counts <- shapes |>
     st_drop_geometry() |>
