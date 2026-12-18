@@ -930,7 +930,12 @@ ab_write_geojson <- function(x, file) {
 # eds:     divisions of the area, with a `level` column (low / moderate / high)
 # prefix:  file prefix in data/, e.g. "ab_eds" or "ab_edmonton_eds"
 # outline: outline SVG file name in this folder, e.g. "alberta_outline.svg"
-export_ab_area <- function(eds, prefix, outline, height_mm = NULL, width_mm = 45) {
+# svg_split:      TRUE = one SVG per group; FALSE = one SVG with all divisions
+# svg_simplify_m: SVG simplification in metres. Divisions are simplified one at
+#                 a time, so any value above 0 lets shared borders drift apart;
+#                 0 keeps the full Elections Alberta detail and exact alignment.
+export_ab_area <- function(eds, prefix, outline, height_mm = NULL, width_mm = 45,
+                           svg_split = TRUE, svg_simplify_m = ab_svg_simplify_m) {
   eds <- eds |>
     mutate(across(ends_with("_pct"), \(v) round(v, 2)),
            across(c(support, level), as.character))
@@ -950,11 +955,13 @@ export_ab_area <- function(eds, prefix, outline, height_mm = NULL, width_mm = 45
 
   # SVGs --------------------------------------------------------------------
   shapes <- eds |>
-    select(division, level) |>
-    st_simplify(preserveTopology = TRUE, dTolerance = ab_svg_simplify_m)
+    select(division, level)
   area <- eds |>
-    summarise(geometry = st_union(geometry)) |>
-    st_simplify(preserveTopology = TRUE, dTolerance = ab_svg_simplify_m)
+    summarise(geometry = st_union(geometry))
+  if (svg_simplify_m > 0) {
+    shapes <- st_simplify(shapes, preserveTopology = TRUE, dTolerance = svg_simplify_m)
+    area   <- st_simplify(area,   preserveTopology = TRUE, dTolerance = svg_simplify_m)
+  }
   frame <- st_bbox(area)
   if (!is.null(height_mm)) {
     width_mm <- height_mm * as.numeric(frame["xmax"] - frame["xmin"]) /
@@ -962,6 +969,15 @@ export_ab_area <- function(eds, prefix, outline, height_mm = NULL, width_mm = 45
   }
 
   dims <- ab_write_outline_svg(area, file.path(out_dir, outline), frame, width_mm)
+
+  if (!svg_split) {
+    ab_write_features_svg(shapes, file.path(ab_data, str_c(prefix, "_2026.svg")), frame, width_mm)
+    return(tibble::tibble(file      = c(outline, str_c("data/", prefix, "_2026.svg")),
+                          divisions = nrow(eds),
+                          width_mm  = round(dims[["width_mm"]], 1),
+                          height_mm = round(dims[["height_mm"]], 1)))
+  }
+
   walk(ab_levels, \(lv) shapes |>
          filter(level == lv) |>
          ab_write_features_svg(file.path(ab_data, str_glue("{prefix}_separation_{lv}_2026.svg")),
@@ -1056,11 +1072,17 @@ export_ab_area(ab_province, "ab_eds", "alberta_outline.svg", height_mm = ab_heig
 The 20 `Edmonton-` divisions, split into thirds by Option 2 share (7 `low`,
 7 `moderate`, 6 `high`). Their outline is the union of the 20 divisions,
 which follows the 2019 division boundaries rather than the city limits
-exactly. SVGs are `width_mm` wide.
+exactly.
+
+The city SVGs are written at full resolution (no simplification), so shared
+borders between divisions match exactly, and as **one SVG with all divisions**
+(each its own closed path, `id` = division name) for grouping in Carbide
+Create. Both SVGs are `width_mm` wide and share one frame.
 
 - `data/ab_edmonton_eds_referendum_2026.csv` / `.geojson` - the 20 divisions
   with votes, shares, province-wide `support` and city `level`
-- `data/ab_edmonton_eds_separation_{low,moderate,high}_2026.geojson` / `.svg`
+- `data/ab_edmonton_eds_separation_{low,moderate,high}_2026.geojson`
+- `data/ab_edmonton_eds_2026.svg` - all 20 divisions
 - `edmonton_outline.svg`
 
 ```{r}
@@ -1089,18 +1111,21 @@ map_ab_area(ab_edmonton, "Edmonton: Question 10 Option 2 share, by thirds")
 ```{r}
 #| label: ab-edmonton-export
 
-export_ab_area(ab_edmonton, "ab_edmonton_eds", "edmonton_outline.svg")
+export_ab_area(ab_edmonton, "ab_edmonton_eds", "edmonton_outline.svg",
+               svg_split = FALSE, svg_simplify_m = 0)
 ```
 
 ### Calgary
 
 The 26 `Calgary-` divisions, split into thirds by Option 2 share (9 `low`,
 9 `moderate`, 8 `high`). Their outline is the union of the 26 divisions.
-SVGs are `width_mm` wide.
+As for Edmonton, the SVGs are full resolution, `width_mm` wide, with all
+divisions in one file.
 
 - `data/ab_calgary_eds_referendum_2026.csv` / `.geojson` - the 26 divisions
   with votes, shares, province-wide `support` and city `level`
-- `data/ab_calgary_eds_separation_{low,moderate,high}_2026.geojson` / `.svg`
+- `data/ab_calgary_eds_separation_{low,moderate,high}_2026.geojson`
+- `data/ab_calgary_eds_2026.svg` - all 26 divisions
 - `calgary_outline.svg`
 
 ```{r}
@@ -1129,5 +1154,6 @@ map_ab_area(ab_calgary, "Calgary: Question 10 Option 2 share, by thirds")
 ```{r}
 #| label: ab-calgary-export
 
-export_ab_area(ab_calgary, "ab_calgary_eds", "calgary_outline.svg")
+export_ab_area(ab_calgary, "ab_calgary_eds", "calgary_outline.svg",
+               svg_split = FALSE, svg_simplify_m = 0)
 ```
