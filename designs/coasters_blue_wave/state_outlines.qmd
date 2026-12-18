@@ -722,7 +722,7 @@ Option 1 + Option 2 votes):
 | `high` | 35% or more | 24 |
 
 The breaks are set in `ab_breaks` below; change them and re-render to regroup.
-The lowest division is Calgary-Bhullar-McCall (9.3%) and the only two with an
+The lowest division is Edmonton-Strathcona (9.3%) and the only two with an
 Option 2 majority are Rimbey-Rocky Mountain House-Sundre and Central
 Peace-Notley (about 51%).
 
@@ -746,31 +746,42 @@ The **Alberta outline** is the union of the 87 divisions, which Elections
 Alberta clips to the provincial boundary, so it lines up exactly with the
 division shapes. Everything is drawn in the shapefile's own projection, NAD83 /
 Alberta 10-TM (Resource), a transverse Mercator centred on 115° W that keeps the
-province's shape.
+Two subsections then do the same for **Edmonton** (20 divisions) and
+**Calgary** (26 divisions). Almost every city division falls in the
+province-wide `low` group, so each city gets its own cutoffs instead: its
+divisions are split into thirds by Option 2 share (`dplyr::ntile()`), giving
+`low`, `moderate` and `high` groups of nearly equal size.
+
+The code uses dplyr pipelines throughout, with purrr and stringr helpers.
 
 ### Download and join
 
 ```{r}
 #| label: ab-referendum-data
 
-ab_data      <- file.path(out_dir, "data")
-ab_zip       <- file.path(ab_data, "ab_2019_ed_boundaries.zip")
-ab_xlsx      <- file.path(ab_data, "ab_referendum_2026_q10_by_ed.xlsx")
-ab_zip_url   <- "https://www.elections.ab.ca/wp-content/uploads/2019Boundaries_ED-Shapefiles.zip"
-ab_xlsx_url  <- "https://officialresults.elections.ab.ca/orEDResultsReferendum2026.cfm?EventId=202610&MODE=exED"
+library(purrr)
+library(stringr)
+
+ab_data     <- file.path(out_dir, "data")
+ab_zip      <- file.path(ab_data, "ab_2019_ed_boundaries.zip")
+ab_xlsx     <- file.path(ab_data, "ab_referendum_2026_q10_by_ed.xlsx")
+ab_zip_url  <- "https://www.elections.ab.ca/wp-content/uploads/2019Boundaries_ED-Shapefiles.zip"
+ab_xlsx_url <- "https://officialresults.elections.ab.ca/orEDResultsReferendum2026.cfm?EventId=202610&MODE=exED"
 
 if (!file.exists(ab_zip))  download.file(ab_zip_url,  ab_zip,  mode = "wb")
 if (!file.exists(ab_xlsx)) download.file(ab_xlsx_url, ab_xlsx, mode = "wb")
 
-# Support for Option 2 (start the separation process), percent of valid votes:
-# low < 20 <= moderate < 35 <= high
+# Province-wide support for Option 2 (start the separation process), percent of
+# valid votes: low < 20 <= moderate < 35 <= high
 ab_breaks <- c(0, 20, 35, 100)
 ab_levels <- c("low", "moderate", "high")
 
 # Divisions -----------------------------------------------------------------
 ab_shp_dir <- file.path(tempdir(), "ab_eds")
 unzip(ab_zip, exdir = ab_shp_dir)
-ab_eds_geo <- st_read(list.files(ab_shp_dir, "\\.shp$", full.names = TRUE)[1], quiet = TRUE) |>
+
+ab_eds_geo <- list.files(ab_shp_dir, "\\.shp$", full.names = TRUE)[1] |>
+  st_read(quiet = TRUE) |>
   st_make_valid() |>
   transmute(ed_number = as.integer(EDNumber20), shp_name = EDName2017)
 
@@ -779,41 +790,50 @@ ab_eds_geo <- st_read(list.files(ab_shp_dir, "\\.shp$", full.names = TRUE)[1], q
 # one row per division (number, NAME, voting places, electors, Option 1,
 # Option 2, turnout %), then "Total Valid Vote" and "Count Percentage".
 ab_raw <- readxl::read_excel(ab_xlsx, col_names = FALSE, col_types = "text",
-                             .name_repair = "minimal")
-names(ab_raw) <- c("ed", "name", "voting_places", "electors", "option1", "option2", "turnout")
-ab_total <- ab_raw |> filter(ed == "Total Valid Vote")
-ab_res <- ab_raw |>
-  filter(grepl("^[0-9]+$", ed)) |>
-  transmute(ed_number    = as.integer(ed),
-            name,
-            electors     = as.numeric(electors),
-            remain_votes = as.numeric(option1),     # Option 1: remain in Canada
-            process_votes = as.numeric(option2),    # Option 2: begin separation process
-            turnout_pct  = as.numeric(turnout))
+                             .name_repair = "minimal") |>
+  setNames(c("ed", "name", "voting_places", "electors", "option1", "option2", "turnout"))
 
-# Title case the division names (CALGARY-NORTH WEST -> Calgary-North West),
-# with McCall and McMurray capitalized
-ab_res$division <- tools::toTitleCase(tolower(ab_res$name)) |>
-  gsub(pattern = "(^|[- ])([a-z])", replacement = "\\1\\U\\2", perl = TRUE) |>
-  gsub(pattern = "Mc([a-z])", replacement = "Mc\\U\\1", perl = TRUE)   # McCall, McMurray
+ab_total <- ab_raw |>
+  filter(ed == "Total Valid Vote") |>
+  transmute(remain_votes = as.numeric(option1), process_votes = as.numeric(option2))
+
+ab_res <- ab_raw |>
+  filter(str_detect(ed, "^[0-9]+$")) |>
+  transmute(ed_number     = as.integer(ed),
+            name,
+            # CALGARY-NORTH WEST -> Calgary-North West; MCCALL -> McCall
+            division      = name |>
+              str_to_lower() |>
+              str_to_title() |>
+              str_replace_all("Mc[a-z]", \(m) str_c("Mc", str_to_upper(str_sub(m, 3)))),
+            electors      = as.numeric(electors),
+            remain_votes  = as.numeric(option1),    # Option 1: remain in Canada
+            process_votes = as.numeric(option2),    # Option 2: begin separation process
+            turnout_pct   = as.numeric(turnout))
 
 # checks: 87 divisions on both sides, same numbers, totals match the sheet,
 # and names agree apart from punctuation (17 was renamed Calgary-Bhullar-McCall)
-norm <- function(s) gsub("[^A-Z]", "", toupper(s))
-chk  <- inner_join(st_drop_geometry(ab_eds_geo), ab_res, by = "ed_number")
-stopifnot(nrow(ab_eds_geo) == 87, nrow(ab_res) == 87, nrow(chk) == 87,
-          sum(ab_res$remain_votes)  == as.numeric(ab_total$option1),
-          sum(ab_res$process_votes) == as.numeric(ab_total$option2),
-          all(norm(chk$shp_name) == norm(chk$name) | chk$ed_number == 17))
+norm <- \(s) str_remove_all(str_to_upper(s), "[^A-Z]")
+ab_chk <- ab_eds_geo |>
+  st_drop_geometry() |>
+  inner_join(ab_res, by = "ed_number") |>
+  mutate(name_ok = norm(shp_name) == norm(name) | ed_number == 17)
+stopifnot(nrow(ab_eds_geo) == 87, nrow(ab_res) == 87, nrow(ab_chk) == 87,
+          all(ab_chk$name_ok),
+          sum(ab_res$remain_votes)  == ab_total$remain_votes,
+          sum(ab_res$process_votes) == ab_total$process_votes)
 
 ab_eds <- ab_eds_geo |>
+  select(-shp_name) |>
   left_join(select(ab_res, -name), by = "ed_number") |>
-  mutate(valid_votes  = remain_votes + process_votes,
-         remain_pct   = 100 * remain_votes  / valid_votes,
-         process_pct  = 100 * process_votes / valid_votes,
-         support      = cut(process_pct, ab_breaks, labels = ab_levels, right = FALSE)) |>
-  select(ed_number, division, electors, remain_votes, process_votes, valid_votes,
-         remain_pct, process_pct, turnout_pct, support) |>
+  mutate(valid_votes = remain_votes + process_votes,
+         remain_pct  = 100 * remain_votes  / valid_votes,
+         process_pct = 100 * process_votes / valid_votes,
+         support     = cut(process_pct, ab_breaks, labels = ab_levels, right = FALSE),
+         city        = case_when(str_starts(division, "Edmonton-") ~ "Edmonton",
+                                 str_starts(division, "Calgary-")  ~ "Calgary",
+                                 .default = NA_character_)) |>
+  relocate(ed_number, division, city) |>
   arrange(ed_number)
 
 ab_eds |>
@@ -823,99 +843,231 @@ ab_eds |>
             process_votes = sum(process_votes)) |>
   mutate(remain_pct  = round(100 * remain_votes  / (remain_votes + process_votes), 2),
          process_pct = round(100 * process_votes / (remain_votes + process_votes), 2))
-
-table(ab_eds$support)
 ```
 
-```{r}
-#| label: ab-referendum-table
+### Export helpers
 
-ab_eds |>
-  st_drop_geometry() |>
-  transmute(division, remain_votes, process_votes,
-            process_pct = round(process_pct, 1), support) |>
-  arrange(desc(process_pct))
-```
+`export_ab_area()` writes one area (the province or a city): a CSV summary, a
+GeoJSON of all its divisions plus one per group, an outline SVG (the union of
+its divisions), and one SVG per group. All of an area's SVGs share the outline's
+frame, so they line up when imported into Carbide Create at the same position.
+The area's size is set by `height_mm` or, if that is `NULL`, `width_mm`.
 
-```{r}
-#| label: ab-referendum-map
-#| fig-width: 5
-#| fig-height: 8
-
-plot(ab_eds["support"], pal = c("#f7f7f7", "#fdae61", "#d7191c"),
-     border = "grey40", lwd = 0.3, key.pos = 1,
-     main = "Alberta 2026 Question 10: support for starting the separation process")
-```
-
-### Export
-
-Files written (GeoJSON in WGS84 longitude/latitude, EPSG:4326; SVGs sized in
-millimetres for Carbide Create):
-
-- `data/ab_referendum_2026_by_ed.csv` - division summary table
-- `data/ab_eds_referendum_2026.geojson` - all 87 divisions with votes, shares,
-  turnout and `support` level
-- `data/ab_eds_separation_{low,moderate,high}_2026.geojson` - one file per level
-- `alberta_outline.svg` - the province, one filled path, like the other
-  `*_outline.svg` files
-- `data/ab_eds_separation_low_2026.svg`, `..._moderate_2026.svg`,
-  `..._high_2026.svg` - one file per support level, each division its own
-  closed outline path (`id` = division name)
-
-All four SVGs share the province's frame (same width, height and origin), so
-they line up when imported into Carbide Create at the same position. Alberta is
-tall and narrow, so its size is set by height, `ab_height_mm`, rather than
-`width_mm`.
+GeoJSON is in WGS84 longitude/latitude (EPSG:4326). The Elections Alberta
+shapefile is very detailed (~12 MB as GeoJSON), so the GeoJSON is simplified by
+`ab_geojson_simplify_m` and written at 5 decimals (~1 m).
 
 ```{r}
-#| label: ab-referendum-export
+#| label: ab-referendum-helpers
 
-ab_height_mm <- 60   # height of the Alberta SVGs in mm; width follows (~33 mm)
-
-# CSV and GeoJSON ---------------------------------------------------------------
-ab_out <- ab_eds |> mutate(across(ends_with("_pct"), \(v) round(v, 2)),
-                           support = as.character(support))
-ab_out |>
-  st_drop_geometry() |>
-  write.csv(file.path(ab_data, "ab_referendum_2026_by_ed.csv"), row.names = FALSE)
-
-# The Elections Alberta shapefile is very detailed (~12 MB as GeoJSON), so the
-# GeoJSON is simplified by ab_geojson_simplify_m and written at 5 decimals (~1 m)
 ab_geojson_simplify_m <- 50
-ab_out_wgs <- ab_out |>
-  st_simplify(preserveTopology = TRUE, dTolerance = ab_geojson_simplify_m) |>
-  st_transform(4326)
-st_write(ab_out_wgs, file.path(ab_data, "ab_eds_referendum_2026.geojson"),
-         driver = "GeoJSON", delete_dsn = TRUE, quiet = TRUE,
-         layer_options = "COORDINATE_PRECISION=5")
-for (lv in ab_levels) {
-  st_write(ab_out_wgs[ab_out_wgs$support == lv, ],
-           file.path(ab_data, sprintf("ab_eds_separation_%s_2026.geojson", lv)),
-           driver = "GeoJSON", delete_dsn = TRUE, quiet = TRUE,
+
+ab_write_geojson <- function(x, file) {
+  st_write(x, file, driver = "GeoJSON", delete_dsn = TRUE, quiet = TRUE,
            layer_options = "COORDINATE_PRECISION=5")
 }
 
-# SVGs ------------------------------------------------------------------------
-ab_outline <- st_union(ab_eds)
-ab_shapes  <- ab_eds |> select(division, support)
-if (simplify_m > 0) {
-  ab_outline <- st_simplify(ab_outline, preserveTopology = TRUE, dTolerance = simplify_m)
-  ab_shapes  <- st_simplify(ab_shapes,  preserveTopology = TRUE, dTolerance = simplify_m)
-}
-ab_frame <- st_bbox(ab_outline)
-ab_width_mm <- ab_height_mm * as.numeric(ab_frame["xmax"] - ab_frame["xmin"]) /
-                              as.numeric(ab_frame["ymax"] - ab_frame["ymin"])
+# eds:     divisions of the area, with a `level` column (low / moderate / high)
+# prefix:  file prefix in data/, e.g. "ab_eds" or "ab_edmonton_eds"
+# outline: outline SVG file name in this folder, e.g. "alberta_outline.svg"
+export_ab_area <- function(eds, prefix, outline, height_mm = NULL, width_mm = 45) {
+  eds <- eds |>
+    mutate(across(ends_with("_pct"), \(v) round(v, 2)),
+           across(c(support, level), as.character))
 
-write_state_svg(ab_outline, file.path(out_dir, "alberta_outline.svg"), ab_width_mm)
-for (lv in ab_levels) {
-  write_features_svg(ab_shapes[ab_shapes$support == lv, ],
-                     file.path(ab_data, sprintf("ab_eds_separation_%s_2026.svg", lv)),
-                     ab_width_mm, ab_frame, id_col = "division")
+  # CSV and GeoJSON ---------------------------------------------------------
+  eds |>
+    st_drop_geometry() |>
+    write.csv(file.path(ab_data, str_c(prefix, "_referendum_2026.csv")), row.names = FALSE)
+
+  eds_wgs <- eds |>
+    st_simplify(preserveTopology = TRUE, dTolerance = ab_geojson_simplify_m) |>
+    st_transform(4326)
+  ab_write_geojson(eds_wgs, file.path(ab_data, str_c(prefix, "_referendum_2026.geojson")))
+  walk(ab_levels, \(lv) eds_wgs |>
+         filter(level == lv) |>
+         ab_write_geojson(file.path(ab_data, str_glue("{prefix}_separation_{lv}_2026.geojson"))))
+
+  # SVGs --------------------------------------------------------------------
+  shapes <- eds |>
+    select(division, level) |>
+    st_simplify(preserveTopology = TRUE, dTolerance = simplify_m)
+  area <- eds |>
+    summarise(geometry = st_union(geometry)) |>
+    st_simplify(preserveTopology = TRUE, dTolerance = simplify_m)
+  frame <- st_bbox(area)
+  if (!is.null(height_mm)) {
+    width_mm <- height_mm * as.numeric(frame["xmax"] - frame["xmin"]) /
+                            as.numeric(frame["ymax"] - frame["ymin"])
+  }
+
+  dims <- write_state_svg(area, file.path(out_dir, outline), width_mm)
+  walk(ab_levels, \(lv) shapes |>
+         filter(level == lv) |>
+         write_features_svg(file.path(ab_data, str_glue("{prefix}_separation_{lv}_2026.svg")),
+                            width_mm, frame, id_col = "division"))
+
+  svg_counts <- shapes |>
+    st_drop_geometry() |>
+    count(level = factor(level, levels = ab_levels)) |>
+    transmute(file      = as.character(str_glue("data/{prefix}_separation_{level}_2026.svg")),
+              divisions = n)
+  tibble::tibble(file = outline, divisions = nrow(eds)) |>
+    bind_rows(svg_counts) |>
+    mutate(width_mm  = round(dims[["width_mm"]], 1),
+           height_mm = round(dims[["height_mm"]], 1))
 }
 
-tibble::tibble(
-  file      = c("alberta_outline.svg", sprintf("data/ab_eds_separation_%s_2026.svg", ab_levels)),
-  divisions = c(87L, vapply(ab_levels, \(lv) sum(ab_shapes$support == lv), integer(1))),
-  width_mm  = round(ab_width_mm, 1),
-  height_mm = ab_height_mm)
+# Map of an area's divisions by group
+map_ab_area <- function(eds, title) {
+  eds |>
+    select(level) |>
+    plot(pal = c("#f7f7f7", "#fdae61", "#d7191c"), border = "grey40", lwd = 0.3,
+         key.pos = 1, main = title)
+}
+
+# Division table, from the highest Option 2 share down
+table_ab_area <- function(eds) {
+  eds |>
+    st_drop_geometry() |>
+    transmute(division, remain_votes, process_votes,
+              process_pct = round(process_pct, 1), level) |>
+    arrange(desc(process_pct))
+}
+
+# Cutoffs and counts of each group
+levels_ab_area <- function(eds) {
+  eds |>
+    st_drop_geometry() |>
+    group_by(level) |>
+    summarise(divisions       = n(),
+              min_process_pct = round(min(process_pct), 1),
+              max_process_pct = round(max(process_pct), 1))
+}
+```
+
+### Alberta
+
+Province-wide groups use the fixed `ab_breaks` (under 20%, 20% to under 35%,
+35% or more).
+
+- `data/ab_eds_referendum_2026.csv` - division summary table
+- `data/ab_eds_referendum_2026.geojson` - all 87 divisions with votes, shares,
+  turnout, province-wide `support` level, `city` and `level` (= `support`)
+- `data/ab_eds_separation_{low,moderate,high}_2026.geojson` - one file per level
+- `alberta_outline.svg` - the province, one filled path, like the other
+  `*_outline.svg` files
+- `data/ab_eds_separation_{low,moderate,high}_2026.svg` - one file per level,
+  each division its own closed outline path (`id` = division name)
+
+Alberta is tall and narrow, so its SVGs are sized by height, `ab_height_mm`.
+
+```{r}
+#| label: ab-province
+
+ab_height_mm <- 60   # height of the Alberta SVGs in mm; width follows (~33.8 mm)
+
+ab_province <- ab_eds |> mutate(level = support)
+levels_ab_area(ab_province)
+```
+
+```{r}
+#| label: ab-province-table
+
+table_ab_area(ab_province)
+```
+
+```{r}
+#| label: ab-province-map
+#| fig-width: 5
+#| fig-height: 8
+
+map_ab_area(ab_province, "Alberta 2026 Question 10: support for starting the separation process")
+```
+
+```{r}
+#| label: ab-province-export
+
+export_ab_area(ab_province, "ab_eds", "alberta_outline.svg", height_mm = ab_height_mm)
+```
+
+### Edmonton
+
+The 20 `Edmonton-` divisions, split into thirds by Option 2 share (7 `low`,
+7 `moderate`, 6 `high`). Their outline is the union of the 20 divisions,
+which follows the 2019 division boundaries rather than the city limits
+exactly. SVGs are `width_mm` wide.
+
+- `data/ab_edmonton_eds_referendum_2026.csv` / `.geojson` - the 20 divisions
+  with votes, shares, province-wide `support` and city `level`
+- `data/ab_edmonton_eds_separation_{low,moderate,high}_2026.geojson` / `.svg`
+- `edmonton_outline.svg`
+
+```{r}
+#| label: ab-edmonton
+
+ab_edmonton <- ab_eds |>
+  filter(city == "Edmonton") |>
+  mutate(level = factor(ab_levels[ntile(process_pct, 3)], levels = ab_levels))
+levels_ab_area(ab_edmonton)
+```
+
+```{r}
+#| label: ab-edmonton-table
+
+table_ab_area(ab_edmonton)
+```
+
+```{r}
+#| label: ab-edmonton-map
+#| fig-width: 6
+#| fig-height: 6
+
+map_ab_area(ab_edmonton, "Edmonton: Question 10 Option 2 share, by thirds")
+```
+
+```{r}
+#| label: ab-edmonton-export
+
+export_ab_area(ab_edmonton, "ab_edmonton_eds", "edmonton_outline.svg")
+```
+
+### Calgary
+
+The 26 `Calgary-` divisions, split into thirds by Option 2 share (9 `low`,
+9 `moderate`, 8 `high`). Their outline is the union of the 26 divisions.
+SVGs are `width_mm` wide.
+
+- `data/ab_calgary_eds_referendum_2026.csv` / `.geojson` - the 26 divisions
+  with votes, shares, province-wide `support` and city `level`
+- `data/ab_calgary_eds_separation_{low,moderate,high}_2026.geojson` / `.svg`
+- `calgary_outline.svg`
+
+```{r}
+#| label: ab-calgary
+
+ab_calgary <- ab_eds |>
+  filter(city == "Calgary") |>
+  mutate(level = factor(ab_levels[ntile(process_pct, 3)], levels = ab_levels))
+levels_ab_area(ab_calgary)
+```
+
+```{r}
+#| label: ab-calgary-table
+
+table_ab_area(ab_calgary)
+```
+
+```{r}
+#| label: ab-calgary-map
+#| fig-width: 6
+#| fig-height: 6
+
+map_ab_area(ab_calgary, "Calgary: Question 10 Option 2 share, by thirds")
+```
+
+```{r}
+#| label: ab-calgary-export
+
+export_ab_area(ab_calgary, "ab_calgary_eds", "calgary_outline.svg")
 ```
