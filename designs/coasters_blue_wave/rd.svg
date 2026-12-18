@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- Created with Inkscape (http://www.inkscape.org/) -->
+
+<svg
+   width="4.3795261mm"
+   height="18.899832mm"
+   viewBox="0 0 4.3795264 18.899832"
+   version="1.1"
+   id="svg1"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <defs
+     id="defs1" />
+  <g
+     style="fill:none;stroke:#000000;stroke-linecap:round;stroke-linejoin:round"
+     id="g4"
+     transform="translate(25.359466,-32.015641)">
+    <g
+       transform="translate(-27.5258,38.5615)"
+       id="g2">
+      <path
+         d="M 220,662 V 0 m 0,662 h 284 l 94,-32 32,-32 32,-62 V 472 L 630,410 598,378 504,346 H 220 M 441,346 662,0"
+         style="stroke-width:0.01429in"
+         transform="scale(0.00987777,-0.00987777)"
+         id="path2" />
+    </g>
+    <g
+       transform="translate(-27.5258,50.9087)"
+       id="g3">
+      <path
+         d="M 220,662 V 0 m 0,662 h 221 l 95,-32 62,-63 32,-63 32,-94 V 252 L 630,158 598,94.5 536,31.5 441,0 H 220"
+         style="stroke-width:0.01429in"
+         transform="scale(0.00987777,-0.00987777)"
+         id="path3" />
+    </g>
+  </g>
+</svg>
