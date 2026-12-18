@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- Created with Inkscape (http://www.inkscape.org/) -->
+
+<svg
+   width="42.885063mm"
+   height="8.9746723mm"
+   viewBox="0 0 42.885063 8.9746723"
+   version="1.1"
+   id="svg1"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <sodipodi:namedview
+     id="namedview1"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:document-units="mm"
+     inkscape:zoom="2.66"
+     inkscape:cx="212.03008"
+     inkscape:cy="132.89474"
+     inkscape:window-width="1920"
+     inkscape:window-height="974"
+     inkscape:window-x="2869"
+     inkscape:window-y="870"
+     inkscape:window-maximized="1"
+     inkscape:current-layer="g18">
+    <inkscape:page
+       x="0"
+       y="0"
+       width="42.885063"
+       height="8.9746723"
+       id="page2"
+       margin="0"
+       bleed="0" />
+  </sodipodi:namedview>
+  <defs
+     id="defs1" />
+  <g
+     inkscape:label="Layer 1"
+     inkscape:groupmode="layer"
+     id="layer1"
+     transform="translate(-38.34747,-32.619278)">
+    <g
+       inkscape:label="Hershey Text"
+       style="fill:none;stroke:#000000;stroke-linecap:round;stroke-linejoin:round"
+       id="g18">
+      <g
+         transform="translate(30.9344,24.5685)"
+         id="g17">
+        <path
+           d="m 441,598 31,-31 V 472 L 441,346 410,252 378,189 315,94.5 252,31.5 189,0 H 158 L 126,31.5 V 126 l 32,158 31,94 31,63 64,95 62,62 64,32 94,32 h 126 l 63,-32 31,-32 32,-62 v -95 l -32,-63 -31,-32 -63,-31 h -94 l -95,31 31,-31 32,-63 V 94.5 l 32,-63 62,-31.5 64,31.5 31,31.5 63,95"
+           style="stroke-width:0.2768in"
+           transform="scale(0.00987777,-0.00987777)"
+           id="path12" />
+        <path
+           d="M 220,284 H 158 L 94.5,252 63,220 31.5,158 V 94.5 L 63,31.5 126,0 h 63 l 63,31.5 32,31.5 31,63 v 63 l -31,63 -64,32 -31,-32 v -63 l 31,-63 64,-31.5 h 94 l 63,31.5 31,32"
+           style="stroke-width:0.2768in"
+           transform="matrix(0.00987777,0,0,-0.00987777,7.78368,0)"
+           id="path13" />
+        <path
+           d="m 315,189 -31,63 -64,32 H 158 L 94.5,252 63,220 31.5,158 V 94.5 L 63,31.5 126,0 h 63 l 63,31.5 32,31.5 m 62,221 -62,-221 -126,-347 -32,-62 -63,-32 -31.5,32 v 62 l 31.5,95 95,94.5 94,63 63,31.5 95,63 94,95"
+           style="stroke-width:0.2768in"
+           transform="matrix(0.00987777,0,0,-0.00987777,12.1398,0)"
+           id="path14" />
+        <path
+           d="m 63,63 63,31.5 32,31.5 31,63 v 63 l -31,32 H 126 L 63,252 31.5,189 V 94.5 L 63,31.5 126,0 h 63 l 63,31.5 32,31.5 62,95"
+           style="stroke-width:0.2768in"
+           transform="matrix(0.00987777,0,0,-0.00987777,16.8021,0)"
+           id="path15" />
+        <path
+           d="m 31.5,158 63,94 31.5,63 v -63 h 94 l 32,-32 V 158 L 220,63 V 31.5 L 252,0 h 32 l 62,31.5 32,31.5 63,95"
+           style="stroke-width:0.2768in"
+           transform="matrix(0.00987777,0,0,-0.00987777,19.9136,0)"
+           id="path16" />
+        <path
+           d="m 31.5,158 63,94 31.5,63 v -63 l 63,-94 31,-63.5 v -63 L 158,0 M 31.5,31.5 94.5,0 H 220 l 64,31.5 31,31.5 63,95"
+           style="stroke-width:0.2768in"
+           transform="matrix(0.00987777,0,0,-0.00987777,23.9635,0)"
+           id="path17" />
+      </g>
+      <g
+         inkscape:label="Hershey Text"
+         style="fill:none;stroke:#000000;stroke-linecap:round;stroke-linejoin:round"
+         id="g26">
+        <g
+           transform="translate(36.3056,39.2896)"
+           id="g25">
+          <path
+             d="M 220,662 V 0 m 0,662 H 630 M 220,346 H 472 M 220,0 h 410"
+             style="stroke-width:0.2768in"
+             transform="scale(0.00987777,-0.00987777)"
+             id="path18" />
+          <path
+             d="M 220,662 V 0"
+             style="stroke-width:0.2768in"
+             transform="matrix(0.00987777,0,0,-0.00987777,5.90691,0)"
+             id="path19" />
+          <path
+             d="M 220,284 H 788"
+             style="stroke-width:0.2768in"
+             transform="matrix(0.00987777,0,0,-0.00987777,8.3961,0)"
+             id="path20" />
+          <path
+             d="m 630,567 -63,63 -95,32 H 346 l -94,-32 -63,-63 v -63 l 31,-63 32,-31 63,-32 189,-63 63,-31 31,-32 32,-63 V 94.5 L 567,31.5 472,0 H 346 l -94,31.5 -63,63"
+             style="stroke-width:0.2768in"
+             transform="matrix(0.00987777,0,0,-0.00987777,16.486,0)"
+             id="path21" />
+          <path
+             d="M 567,441 V 0 m 0,346 -63,64 -63,31 H 346 L 284,410 220,346 189,252 V 189 L 220,94.5 284,31.5 346,0 h 95 l 63,31.5 63,63"
+             style="stroke-width:0.2768in"
+             transform="matrix(0.00987777,0,0,-0.00987777,22.709,0)"
+             id="path22" />
+          <path
+             d="M 158,441 346,0 M 536,441 346,0 l -62,-126 -64,-63 -62,-31 h -32"
+             style="stroke-width:0.2768in"
+             transform="matrix(0.00987777,0,0,-0.00987777,28.6159,0)"
+             id="path23" />
+          <path
+             d="m 189,252 h 378 v 63 l -31,63 -32,32 -63,31 H 346 L 284,410 220,346 189,252 V 189 L 220,94.5 284,31.5 346,0 h 95 l 63,31.5 63,63"
+             style="stroke-width:0.2768in"
+             transform="matrix(0.00987777,0,0,-0.00987777,33.5943,0)"
+             id="path24" />
+          <path
+             d="M 567,662 V 0 m 0,346 -63,64 -63,31 H 346 L 284,410 220,346 189,252 V 189 L 220,94.5 284,31.5 346,0 h 95 l 63,31.5 63,63"
+             style="stroke-width:0.2768in"
+             transform="matrix(0.00987777,0,0,-0.00987777,39.195,0)"
+             id="path25" />
+        </g>
+      </g>
+      <text
+         xml:space="preserve"
+         style="font-style:normal;font-variant:normal;font-weight:normal;font-stretch:normal;font-size:9.87777px;font-family:'Relief SingleLine Outline';-inkscape-font-specification:'Relief SingleLine Outline';writing-mode:lr-tb;direction:ltr;fill:#000000;stroke-width:0.264583"
+         x="42.273655"
+         y="55.602287"
+         id="text26"><tspan
+           sodipodi:role="line"
+           id="tspan26"
+           style="stroke-width:0.264583"
+           x="42.273655"
+           y="55.602287">Test</tspan></text>
+    </g>
+  </g>
+</svg>

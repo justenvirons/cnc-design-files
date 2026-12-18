@@ -1,0 +1,776 @@
+---
+title: "State outlines and county Senate and governor results (MI, TX, MS) for the 2026 Blue Wave coasters"
+author: "C. Scott Smith, PhD AICP"
+date: today
+format:
+  html:
+    code-fold: false
+    toc: true
+execute:
+  warning: false
+  message: false
+---
+
+## Purpose
+
+Download simple state outlines for **Texas** and **Michigan** with the
+[`tigris`](https://github.com/walkerke/tigris) package and export each one as an
+SVG file in this directory (`designs/coasters_blue_wave/`). The SVGs are sized
+in millimetres so they import into Carbide Create at a known size.
+
+A second section downloads **county** geometries and joins them to county
+results from Call the Map (`data/counties.csv`) for five 2026 races: the U.S.
+Senate races in **Michigan** (Abdul El-Sayed vs. Mike Rogers), **Texas** (James
+Talarico vs. Ken Paxton) and **Mississippi** (Scott Colom vs. Cindy
+Hyde-Smith), and the governor's races in **Michigan** (Jocelyn Benson vs. John
+James) and **Texas** (Gina Hinojosa vs. Greg Abbott). Each race gets a county
+table, a map, and GeoJSON and SVG exports.
+
+Notes on the choices below:
+
+- `cb = TRUE` uses the Census *cartographic boundary* file, which is clipped to
+  the shoreline. The full TIGER/Line state polygons include Great Lakes water,
+  which would make Michigan look like a big block.
+- `resolution = "20m"` is the most generalized version, which suits a 3" coaster
+  and a 1/32" end mill.
+- Each state is projected to a local equal-area / conformal CRS so the shape
+  isn't stretched the way raw latitude/longitude would be.
+- Small islands (Isle Royale, Beaver Island, the Texas barrier islands, etc.) are
+  dropped below a size threshold. Set `min_part_frac <- 0` to keep everything.
+
+## Download and export
+
+```{r}
+#| label: state-outlines
+
+library(tigris)
+library(sf)
+library(dplyr)
+
+options(tigris_use_cache = TRUE)
+
+# All files live in this document's folder. here::here() finds the project root
+# (the .Rproj file) whether the document is rendered by Quarto or run
+# chunk-by-chunk in RStudio, so paths work from either working directory.
+out_dir <- here::here("designs", "coasters_blue_wave")
+
+# Export settings ----------------------------------------------------------
+width_mm      <- 45     # width of each exported outline in millimetres
+min_part_frac <- 0.02   # drop polygon parts smaller than 2% of the largest part
+simplify_m    <- 250    # extra simplification tolerance in metres (0 = none)
+
+state_specs <- tibble::tribble(
+  ~name,      ~abbr, ~crs,
+  "texas",    "TX",  3083,   # NAD83 / Texas Centric Albers Equal Area
+  "michigan", "MI",  3078    # NAD83 / Michigan Oblique Mercator
+)
+
+# Download -----------------------------------------------------------------
+states_cb <- states(cb = TRUE, resolution = "20m", year = 2023)
+
+# Helpers ------------------------------------------------------------------
+
+# Keep the main land masses of a (multi)polygon; drop small islands
+keep_main_parts <- function(geom, min_frac) {
+  parts <- st_cast(st_geometry(geom), "POLYGON")
+  areas <- as.numeric(st_area(parts))
+  parts[areas >= min_frac * max(areas)] |> st_union()
+}
+
+# Write an sf polygon geometry (projected, metres) to an SVG sized in mm
+write_state_svg <- function(geom, file, width_mm) {
+  bb    <- st_bbox(geom)
+  scale <- width_mm / as.numeric(bb["xmax"] - bb["xmin"])
+  h_mm  <- as.numeric(bb["ymax"] - bb["ymin"]) * scale
+
+  # one row per vertex; L1 = ring within polygon, L2 = polygon
+  xy <- st_coordinates(st_cast(st_geometry(geom), "POLYGON"))
+  xy <- as.data.frame(xy) |>
+    mutate(x = (X - bb["xmin"]) * scale,
+           y = (bb["ymax"] - Y) * scale)          # SVG y runs downward
+
+  rings <- split(xy, list(xy$L2, xy$L1), drop = TRUE)
+  d <- vapply(rings, function(r) {
+    pts <- sprintf("%.3f,%.3f", r$x, r$y)
+    paste0("M", pts[1], " L", paste(pts[-1], collapse = " "), " Z")
+  }, character(1))
+
+  svg <- c(
+    '<?xml version="1.0" encoding="UTF-8" standalone="no"?>',
+    sprintf(paste0('<svg xmlns="http://www.w3.org/2000/svg" version="1.1" ',
+                   'width="%.3fmm" height="%.3fmm" viewBox="0 0 %.3f %.3f">'),
+            width_mm, h_mm, width_mm, h_mm),
+    sprintf('  <path d="%s" fill="black" fill-rule="evenodd" stroke="none"/>',
+            paste(d, collapse = " ")),
+    "</svg>"
+  )
+  writeLines(svg, file)
+  invisible(c(width_mm = width_mm, height_mm = h_mm))
+}
+
+# Export -------------------------------------------------------------------
+sizes <- lapply(seq_len(nrow(state_specs)), function(i) {
+  s <- state_specs[i, ]
+  geom <- states_cb |>
+    filter(STUSPS == s$abbr) |>
+    st_transform(s$crs) |>
+    keep_main_parts(min_part_frac)
+  if (simplify_m > 0) geom <- st_simplify(geom, preserveTopology = TRUE, dTolerance = simplify_m)
+
+  file <- file.path(out_dir, paste0(s$name, "_outline.svg"))
+  dims <- write_state_svg(geom, file, width_mm)
+  tibble::tibble(state = s$name, file = file,
+                 width_mm = dims[["width_mm"]], height_mm = round(dims[["height_mm"]], 1))
+})
+bind_rows(sizes)
+```
+
+## Preview
+
+```{r}
+#| label: preview
+#| fig-width: 8
+#| fig-height: 4
+
+par(mfrow = c(1, 2), mar = c(0, 0, 2, 0))
+for (s in state_specs$name) {
+  states_cb |>
+    filter(STUSPS == state_specs$abbr[state_specs$name == s]) |>
+    st_transform(state_specs$crs[state_specs$name == s]) |>
+    keep_main_parts(min_part_frac) |>
+    plot(col = "grey20", border = NA, main = tools::toTitleCase(s))
+}
+```
+
+## County results: 2026 Senate and governor races
+
+| Race | Democrat | Republican | Counties |
+|---|---|---|---|
+| Michigan, U.S. Senate | Abdul El-Sayed | Mike Rogers | 83 |
+| Texas, U.S. Senate | James Talarico | Ken Paxton | 254 |
+| Mississippi, U.S. Senate | Scott Colom | Cindy Hyde-Smith | 82 |
+| Michigan, governor | Jocelyn Benson | John James | 83 |
+| Texas, governor | Gina Hinojosa | Greg Abbott | 254 |
+
+Mississippi has no governor's race in 2026: it elects governors in odd years
+(next in November 2027).
+
+For each race the chunks below download county geometries with tigris, join
+them to the county results, show statewide totals, a county table and a map,
+and export a CSV summary plus GeoJSON and SVG files.
+
+### Election results
+
+County results come from **Call the Map**'s national results tables, saved in
+`data/` (see `data/README.txt` for every column):
+
+- `data/counties.csv` - one row per race per county: the Democrat (candidate
+  A) and Republican (candidate B) with their votes, every other vote together
+  (`votes_other`: Libertarians, independents such as Ty Pinkins in Mississippi,
+  and write-ins) and the county total, keyed by the five-digit county FIPS code
+- `data/races.csv` - statewide totals by candidate, with each race's status
+  (`final` = certified by the state, `called` = winner called, still unofficial)
+
+Rows are picked by `race_id` (`SEN-MI`, `SEN-TX`, `SEN-MS`, `GOV-MI`, `GOV-TX`) and
+joined to the tigris counties on FIPS (`GEOID`). The chunks stop if any
+county is missing or extra, if candidate A is not the Democrat or B not the
+Republican, if a county's votes don't add up to its total, or if the county
+rows don't add up to the statewide totals in `races.csv`.
+
+**Data source and credit**
+
+- Call the Map, *2026 official election results* (published
+  2026-12-05T03:49:57Z): <https://www.callthemap.com/results/data>. Licensed
+  CC BY 4.0, credit Call the Map (callthemap.com/results).
+- Counts for these five races were gathered by **civicAPI** (civicapi.org),
+  compiled from state and county election offices, which must also be credited.
+
+As of that download, the Michigan races are `final` (certified) and the Texas
+and Mississippi races are `called` but not yet certified. Download
+`counties.csv` and `races.csv` again and render to pick up certified counts.
+
+Earlier versions of this document read the Michigan Senate results from the
+Michigan Secretary of State's unofficial export,
+`data/2026STATE_GENERAL_MI_CENR_BY_COUNTY.txt` (kept in `data/` for
+reference). Call the Map's certified counts differ from it by a few votes in
+most counties and more in Wayne, Oakland and Ottawa; all five races now use
+`counties.csv`.
+
+### Helpers
+
+```{r}
+#| label: county-race-helpers
+
+race_specs <- tibble::tribble(
+  ~race_id,  ~abbr, ~state,        ~office,    ~crs, ~res,   ~n_counties, ~dem,       ~rep,         ~dem_label, ~rep_label,
+  "SEN-MI",  "MI",  "Michigan",    "senate",   3078, "500k", 83,          "el_sayed", "rogers",     "El-Sayed", "Rogers",
+  "SEN-TX",  "TX",  "Texas",       "senate",   3083, "20m",  254,         "talarico", "paxton",     "Talarico", "Paxton",
+  "SEN-MS",  "MS",  "Mississippi", "senate",   3814, "500k", 82,          "colom",    "hyde_smith", "Colom",    "Hyde-Smith",
+  "GOV-MI",  "MI",  "Michigan",    "governor", 3078, "500k", 83,          "benson",   "james",      "Benson",   "James",
+  "GOV-TX",  "TX",  "Texas",       "governor", 3083, "20m",  254,         "hinojosa", "abbott",     "Hinojosa", "Abbott"
+)   # CRS: 3083 Texas Centric Albers Equal Area; 3814 NAD83 / Mississippi TM;
+    #      3078 NAD83 / Michigan Oblique Mercator
+    # res: tigris cartographic boundary resolution for the counties. Texas uses
+    #      "20m", the most generalized file, so its 254 small counties stay
+    #      simple at coaster size; Michigan and Mississippi use "500k".
+
+ctm_counties <- read.csv(file.path(out_dir, "data", "counties.csv"),
+                         colClasses = c(fips = "character"), encoding = "UTF-8")
+ctm_races    <- read.csv(file.path(out_dir, "data", "races.csv"), encoding = "UTF-8")
+
+# County geometries joined to one race's results, with shares, margin and winner
+build_race_counties <- function(spec) {
+  geo <- counties(state = spec$abbr, cb = TRUE, resolution = spec$res, year = 2023) |>
+    st_transform(spec$crs) |>
+    select(GEOID, county = NAME, geometry) |>
+    arrange(county)
+
+  res <- ctm_counties |>
+    filter(race_id == spec$race_id) |>
+    transmute(GEOID = fips, place, party_a, party_b,
+              dem_votes = votes_a, rep_votes = votes_b, other_votes = votes_other, total_votes)
+
+  # checks: counties, parties, vote arithmetic, statewide totals
+  stopifnot(nrow(geo) == spec$n_counties,
+            nrow(res) == spec$n_counties,
+            setequal(res$GEOID, geo$GEOID),
+            all(res$party_a == "D"), all(res$party_b == "R"),
+            with(res, all(dem_votes + rep_votes + other_votes == total_votes)))
+  statewide <- ctm_races |> filter(race_id == spec$race_id)
+  stopifnot(sum(res$dem_votes)   == statewide$votes[statewide$party == "D"],
+            sum(res$rep_votes)   == statewide$votes[statewide$party == "R"],
+            sum(res$total_votes) == statewide$total_votes[1])
+
+  geo |>
+    left_join(select(res, -place, -party_a, -party_b), by = "GEOID") |>
+    mutate(dem_pct    = 100 * dem_votes / total_votes,
+           rep_pct    = 100 * rep_votes / total_votes,
+           margin_pct = dem_pct - rep_pct,                    # + = Democrat ahead
+           winner     = case_when(margin_pct > 0 ~ spec$dem_label,
+                                  margin_pct < 0 ~ spec$rep_label,
+                                  .default = NA_character_))
+}
+
+# dem_/rep_ columns -> candidate names, as in the Michigan Senate files
+name_cols <- function(x, spec) {
+  rename_with(x, \(n) sub("^dem_", paste0(spec$dem, "_"), sub("^rep_", paste0(spec$rep, "_"), n)))
+}
+
+race_cols <- c("GEOID", "county", "dem_votes", "rep_votes", "other_votes", "total_votes",
+               "dem_pct", "rep_pct", "margin_pct", "winner")
+
+# statewide totals from the county rows, with the race's status in races.csv
+race_totals <- function(x, spec) {
+  x |>
+    st_drop_geometry() |>
+    summarise(counties    = n(),
+              dem_votes   = sum(dem_votes),
+              rep_votes   = sum(rep_votes),
+              other_votes = sum(other_votes),
+              total_votes = sum(total_votes)) |>
+    mutate(dem_pct = round(100 * dem_votes / total_votes, 2),
+           rep_pct = round(100 * rep_votes / total_votes, 2),
+           status  = ctm_races$status[ctm_races$race_id == spec$race_id][1]) |>
+    name_cols(spec)
+}
+
+# county table, from the Democrat's best county down
+race_table <- function(x, spec) {
+  x |>
+    st_drop_geometry() |>
+    transmute(county, dem_votes, dem_pct = round(dem_pct, 1),
+              rep_votes, rep_pct = round(rep_pct, 1),
+              margin_pct = round(margin_pct, 1), winner) |>
+    arrange(desc(margin_pct)) |>
+    name_cols(spec)
+}
+
+race_map <- function(x, spec) {
+  lim <- max(abs(x$margin_pct))
+  pal <- colorRampPalette(c("#b2182b", "#f7f7f7", "#2166ac"))(21)   # R - even - D
+  plot(x["margin_pct"], pal = pal, breaks = seq(-lim, lim, length.out = 22),
+       border = "white", lwd = 0.3,
+       main = sprintf("2026 %s, %s: %s minus %s, pct. points",
+                      if (spec$office == "senate") "U.S. Senate" else "Governor",
+                      spec$state, spec$dem_label, spec$rep_label))
+}
+
+# Write each feature as its own outlined path, in a shared frame (bbox) sized in mm
+write_features_svg <- function(x, file, width_mm, bbox, id_col = "county") {
+  scale <- width_mm / as.numeric(bbox["xmax"] - bbox["xmin"])
+  h_mm  <- as.numeric(bbox["ymax"] - bbox["ymin"]) * scale
+
+  paths <- vapply(seq_len(nrow(x)), function(i) {
+    xy <- as.data.frame(st_coordinates(st_cast(st_geometry(x[i, ]), "POLYGON"))) |>
+      mutate(px = (X - bbox["xmin"]) * scale,
+             py = (bbox["ymax"] - Y) * scale)            # SVG y runs downward
+    rings <- split(xy, list(xy$L2, xy$L1), drop = TRUE)
+    d <- vapply(rings, function(r) {
+      pts <- sprintf("%.3f,%.3f", r$px, r$py)
+      paste0("M", pts[1], " L", paste(pts[-1], collapse = " "), " Z")
+    }, character(1))
+    sprintf('  <path id="%s" d="%s"/>', x[[id_col]][i], paste(d, collapse = " "))
+  }, character(1))
+
+  writeLines(c(
+    '<?xml version="1.0" encoding="UTF-8" standalone="no"?>',
+    sprintf(paste0('<svg xmlns="http://www.w3.org/2000/svg" version="1.1" ',
+                   'width="%.3fmm" height="%.3fmm" viewBox="0 0 %.3f %.3f">'),
+            width_mm, h_mm, width_mm, h_mm),
+    '<g fill="none" stroke="black" stroke-width="0.1" stroke-linejoin="round">',
+    paths,
+    "</g>",
+    "</svg>"), file)
+  invisible(c(width_mm = width_mm, height_mm = h_mm))
+}
+
+# Write the CSV summary, two GeoJSON files and two SVG files for a race
+export_race_counties <- function(x, spec) {
+  ab   <- tolower(spec$abbr)
+  data <- file.path(out_dir, "data")
+
+  # tidy county summary
+  x |>
+    st_drop_geometry() |>
+    select(all_of(race_cols)) |>
+    name_cols(spec) |>
+    write.csv(file.path(data, sprintf("%s_%s_2026_by_county.csv", ab, spec$office)),
+              row.names = FALSE)
+
+  # GeoJSON, WGS84
+  geo_out <- x |>
+    select(all_of(race_cols)) |>
+    mutate(across(ends_with("_pct"), \(v) round(v, 2))) |>
+    name_cols(spec) |>
+    st_transform(4326)
+  # county subsets: all, Democrat ahead, Republican ahead
+  keep <- list(all = \(m) rep(TRUE, length(m)),
+               dem = \(m) m > 0,
+               rep = \(m) m < 0)
+  files <- c(all = sprintf("%s_counties_%s_2026", ab, spec$office),
+             dem = sprintf("%s_counties_%s_advantage_2026", ab, spec$dem),
+             rep = sprintf("%s_counties_%s_advantage_2026", ab, spec$rep))
+  for (k in names(files)) {
+    st_write(geo_out[keep[[k]](geo_out$margin_pct), ],
+             file.path(data, paste0(files[[k]], ".geojson")),
+             driver = "GeoJSON", delete_dsn = TRUE, quiet = TRUE)
+  }
+
+  # SVG: drop county parts off the main state outline, simplify, shared frame
+  main <- states_cb |>
+    filter(STUSPS == spec$abbr) |>
+    st_transform(spec$crs) |>
+    keep_main_parts(min_part_frac)
+  shapes <- x |>
+    select(GEOID, county, margin_pct) |>
+    st_cast("POLYGON", warn = FALSE)
+  shapes <- shapes[lengths(st_intersects(shapes, main)) > 0, ] |>
+    group_by(GEOID, county, margin_pct) |>
+    summarise(.groups = "drop")
+  if (simplify_m > 0) {
+    shapes <- st_simplify(shapes, preserveTopology = TRUE, dTolerance = simplify_m)
+  }
+  frame <- st_bbox(shapes)
+  for (k in names(files)) {
+    write_features_svg(shapes[keep[[k]](shapes$margin_pct), ],
+                       file.path(data, paste0(files[[k]], ".svg")), width_mm, frame)
+  }
+
+  tibble::tibble(
+    file     = c(paste0(files, ".geojson"), paste0(files, ".svg")),
+    counties = c(vapply(keep, \(f) sum(f(geo_out$margin_pct)), integer(1)),
+                 vapply(keep, \(f) sum(f(shapes$margin_pct)), integer(1))))
+}
+```
+
+Each race below writes to `data/` a county summary CSV, and a GeoJSON and an
+SVG file for all counties, for only the counties where the Democrat led
+(`margin_pct > 0`), and for only the counties where the Republican led
+(`margin_pct < 0`). The GeoJSON files are in WGS84 longitude/latitude
+(EPSG:4326), with the county vote totals, shares, margin and winner as
+attributes. The SVGs are sized in millimetres (`width_mm` wide) for Carbide
+Create: each county is its own closed path (`id` = county name), and both of a race's SVGs share the full-state frame so
+they line up when overlaid. Offshore island parts (Texas and Mississippi
+barrier islands, Isle Royale, Beaver Island) are dropped by the same island
+rule as the outlines. Texas counties come from the most generalized cartographic
+boundary file (`resolution = "20m"`); Michigan and Mississippi use `"500k"`.
+
+### Michigan: U.S. Senate
+
+- `mi_senate_2026_by_county.csv` - county summary table
+- `mi_counties_senate_2026.geojson` / `.svg` - all 83 counties
+- `mi_counties_el_sayed_advantage_2026.geojson` / `.svg` - counties where
+  El-Sayed led Rogers
+- `mi_counties_rogers_advantage_2026.geojson` / `.svg` - counties where
+  Rogers led El-Sayed
+
+```{r}
+#| label: mi-senate
+
+mi_sen_spec <- filter(race_specs, race_id == "SEN-MI")
+mi_senate   <- build_race_counties(mi_sen_spec)
+race_totals(mi_senate, mi_sen_spec)
+```
+
+```{r}
+#| label: mi-senate-table
+
+race_table(mi_senate, mi_sen_spec)
+```
+
+```{r}
+#| label: mi-senate-map
+#| fig-width: 7
+#| fig-height: 8
+
+race_map(mi_senate, mi_sen_spec)
+```
+
+```{r}
+#| label: mi-senate-export
+
+export_race_counties(mi_senate, mi_sen_spec)
+```
+
+### Texas: U.S. Senate
+
+- `tx_senate_2026_by_county.csv` - county summary table
+- `tx_counties_senate_2026.geojson` / `.svg` - all 254 counties
+- `tx_counties_talarico_advantage_2026.geojson` / `.svg` - counties where
+  Talarico led Paxton
+- `tx_counties_paxton_advantage_2026.geojson` / `.svg` - counties where
+  Paxton led Talarico
+
+```{r}
+#| label: tx-senate
+
+tx_sen_spec <- filter(race_specs, race_id == "SEN-TX")
+tx_senate   <- build_race_counties(tx_sen_spec)
+race_totals(tx_senate, tx_sen_spec)
+```
+
+```{r}
+#| label: tx-senate-table
+
+race_table(tx_senate, tx_sen_spec)
+```
+
+```{r}
+#| label: tx-senate-map
+#| fig-width: 7
+#| fig-height: 7
+
+race_map(tx_senate, tx_sen_spec)
+```
+
+```{r}
+#| label: tx-senate-export
+
+export_race_counties(tx_senate, tx_sen_spec)
+```
+
+### Mississippi: U.S. Senate
+
+- `ms_senate_2026_by_county.csv` - county summary table
+- `ms_counties_senate_2026.geojson` / `.svg` - all 82 counties
+- `ms_counties_colom_advantage_2026.geojson` / `.svg` - counties where Colom
+  led Hyde-Smith
+- `ms_counties_hyde_smith_advantage_2026.geojson` / `.svg` - counties where
+  Hyde-Smith led Colom
+
+```{r}
+#| label: ms-senate
+
+ms_sen_spec <- filter(race_specs, race_id == "SEN-MS")
+ms_senate   <- build_race_counties(ms_sen_spec)
+race_totals(ms_senate, ms_sen_spec)
+```
+
+```{r}
+#| label: ms-senate-table
+
+race_table(ms_senate, ms_sen_spec)
+```
+
+```{r}
+#| label: ms-senate-map
+#| fig-width: 5
+#| fig-height: 8
+
+race_map(ms_senate, ms_sen_spec)
+```
+
+```{r}
+#| label: ms-senate-export
+
+export_race_counties(ms_senate, ms_sen_spec)
+```
+
+### Michigan: governor
+
+- `mi_governor_2026_by_county.csv` - county summary table
+- `mi_counties_governor_2026.geojson` / `.svg` - all 83 counties
+- `mi_counties_benson_advantage_2026.geojson` / `.svg` - counties where Benson
+  led James
+- `mi_counties_james_advantage_2026.geojson` / `.svg` - counties where
+  James led Benson
+
+```{r}
+#| label: mi-governor
+
+mi_gov_spec <- filter(race_specs, race_id == "GOV-MI")
+mi_governor <- build_race_counties(mi_gov_spec)
+race_totals(mi_governor, mi_gov_spec)
+```
+
+```{r}
+#| label: mi-governor-table
+
+race_table(mi_governor, mi_gov_spec)
+```
+
+```{r}
+#| label: mi-governor-map
+#| fig-width: 7
+#| fig-height: 8
+
+race_map(mi_governor, mi_gov_spec)
+```
+
+```{r}
+#| label: mi-governor-export
+
+export_race_counties(mi_governor, mi_gov_spec)
+```
+
+### Texas: governor
+
+- `tx_governor_2026_by_county.csv` - county summary table
+- `tx_counties_governor_2026.geojson` / `.svg` - all 254 counties
+- `tx_counties_hinojosa_advantage_2026.geojson` / `.svg` - counties where
+  Hinojosa led Abbott
+- `tx_counties_abbott_advantage_2026.geojson` / `.svg` - counties where
+  Abbott led Hinojosa
+
+```{r}
+#| label: tx-governor
+
+tx_gov_spec <- filter(race_specs, race_id == "GOV-TX")
+tx_governor <- build_race_counties(tx_gov_spec)
+race_totals(tx_governor, tx_gov_spec)
+```
+
+```{r}
+#| label: tx-governor-table
+
+race_table(tx_governor, tx_gov_spec)
+```
+
+```{r}
+#| label: tx-governor-map
+#| fig-width: 7
+#| fig-height: 7
+
+race_map(tx_governor, tx_gov_spec)
+```
+
+```{r}
+#| label: tx-governor-export
+
+export_race_counties(tx_governor, tx_gov_spec)
+```
+
+## Congress by party, 2024 vs. 2026
+
+A 2x2 matrix of pie charts (rows = chamber: Senate, House; columns = year:
+2024, 2026) showing the share of seats held by each party, exported as
+`congress_party_share_2024_2026.svg` in this folder. "Other" covers
+independents; shares are computed within each chamber and year (100 Senate
+seats, 435 House seats).
+
+The SVG is plain line geometry for engraving, sized in millimetres like the
+other exports, with no text, colour or hatching:
+
+- each pie keeps its full circle as a separate closed path
+- each slice is its own closed path (centre, arc, back to centre), so it can be
+  selected and pocketed on its own; slices start at 12 o'clock and run
+  clockwise: Republican, Democratic, Other (slices with no seats are skipped)
+
+Paths are grouped (`circles`, `slices_republican`, `slices_democratic`,
+`slices_other`) and each slice path has an `id` such as `senate_2026_democratic`.
+
+```{r}
+#| label: congress-party-share
+
+congress <- tibble::tribble(
+  ~chamber, ~year, ~party,       ~seats,
+  "Senate", 2024,  "Republican", 53,
+  "Senate", 2024,  "Democratic", 45,
+  "Senate", 2024,  "Other",       2,
+  "Senate", 2026,  "Republican", 44,
+  "Senate", 2026,  "Democratic", 54,
+  "Senate", 2026,  "Other",       2,
+  "House",  2024,  "Republican", 220,
+  "House",  2024,  "Democratic", 215,
+  "House",  2024,  "Other",       0,
+  "House",  2026,  "Republican", 178,
+  "House",  2026,  "Democratic", 257,
+  "House",  2026,  "Other",       0
+) |>
+  group_by(chamber, year) |>
+  mutate(share = seats / sum(seats)) |>
+  ungroup()
+
+# Layout (mm) --------------------------------------------------------------
+pie_d_mm   <- 30      # diameter of each pie
+pie_gap_mm <- 8       # space between pies
+margin_mm  <- 2       # space around the grid
+line_w_mm  <- 0.3     # stroke width (display only)
+
+party_order <- c("Republican", "Democratic", "Other")
+rows <- c("Senate", "House")
+cols <- c(2024, 2026)
+
+r_mm   <- pie_d_mm / 2
+size_w <- 2 * margin_mm + length(cols) * pie_d_mm + (length(cols) - 1) * pie_gap_mm
+size_h <- 2 * margin_mm + length(rows) * pie_d_mm + (length(rows) - 1) * pie_gap_mm
+
+# Geometry helpers (SVG space: x right, y down; angles clockwise from 12 o'clock)
+pie_pt <- function(cx, cy, r, a) cbind(cx + r * sin(a), cy - r * cos(a))
+
+pts_d <- function(m, close = TRUE)
+  paste0("M", paste(sprintf("%.3f,%.3f", m[, 1], m[, 2]), collapse = " L"), if (close) " Z" else "")
+
+# closed slice: centre -> arc from a0 to a1 -> back to centre
+slice_d <- function(cx, cy, r, a0, a1) {
+  arc <- pie_pt(cx, cy, r, seq(a0, a1, length.out = max(3, ceiling((a1 - a0) / 0.02))))
+  pts_d(rbind(c(cx, cy), arc))
+}
+
+# Build the paths ----------------------------------------------------------
+circle_d <- character(0)
+slices   <- list(Republican = character(0), Democratic = character(0), Other = character(0))
+
+for (i in seq_along(rows)) for (j in seq_along(cols)) {
+  cx <- margin_mm + r_mm + (j - 1) * (pie_d_mm + pie_gap_mm)
+  cy <- margin_mm + r_mm + (i - 1) * (pie_d_mm + pie_gap_mm)
+
+  d <- congress |>
+    filter(chamber == rows[i], year == cols[j], seats > 0) |>
+    mutate(party = factor(party, levels = party_order)) |>
+    arrange(party) |>
+    mutate(a1 = 2 * pi * cumsum(share), a0 = a1 - 2 * pi * share)
+
+  # full circle, kept as its own closed path
+  circle_d <- c(circle_d, sprintf('  <path id="%s_%s_circle" d="%s"/>', tolower(rows[i]), cols[j],
+                                  pts_d(pie_pt(cx, cy, r_mm, seq(0, 2 * pi, length.out = 241)[-241]))))
+
+  # one closed path per slice
+  for (k in seq_len(nrow(d))) {
+    p <- as.character(d$party[k])
+    slices[[p]] <- c(slices[[p]], sprintf('  <path id="%s_%s_%s" d="%s"/>',
+                                          tolower(rows[i]), cols[j], tolower(p),
+                                          slice_d(cx, cy, r_mm, d$a0[k], d$a1[k])))
+  }
+}
+
+# Write the SVG -------------------------------------------------------------
+grp <- function(id, paths) c(sprintf('<g id="%s">', id), paths, "</g>")
+writeLines(c(
+  '<?xml version="1.0" encoding="UTF-8" standalone="no"?>',
+  sprintf(paste0('<svg xmlns="http://www.w3.org/2000/svg" version="1.1" ',
+                 'width="%.3fmm" height="%.3fmm" viewBox="0 0 %.3f %.3f">'),
+          size_w, size_h, size_w, size_h),
+  sprintf('<g fill="none" stroke="black" stroke-width="%.2f" stroke-linejoin="round">', line_w_mm),
+  grp("circles", circle_d),
+  grp("slices_republican", slices$Republican),
+  grp("slices_democratic", slices$Democratic),
+  grp("slices_other", slices$Other),
+  "</g>",
+  "</svg>"), file.path(out_dir, "congress_party_share_2024_2026.svg"))
+
+c(width_mm = size_w, height_mm = size_h)
+```
+
+## State legislature by party, before vs. after 2026
+
+Four bar charts, one per chamber and time: Senate before, Senate after, House
+before, House after. Each chart has two bars, Democratic and Republican, and
+each is exported as its own SVG in this folder:
+
+- `legislature_senate_before.svg`, `legislature_senate_after.svg`
+- `legislature_house_before.svg`, `legislature_house_after.svg`
+
+Like the pie charts above, the SVGs are plain line geometry sized in
+millimetres, with no labels or text. Each bar is a closed rectangle with its own
+`id` (for example `senate_after_democratic`), so it can be selected and pocketed
+on its own. Bar height is the party's share of the chamber, and all four charts
+use the same scale and the same canvas size, so they line up side by side.
+Bars run Democratic on the left, Republican on the right.
+
+```{r}
+#| label: legislature-party-bars
+
+legislature <- tibble::tribble(
+  ~chamber, ~time,    ~party,       ~seats,
+  "Senate", "before", "Democratic", 13,
+  "Senate", "before", "Republican", 17,
+  "Senate", "after",  "Democratic", 20,
+  "Senate", "after",  "Republican", 10,
+  "House",  "before", "Democratic", 27,
+  "House",  "before", "Republican", 33,
+  "House",  "after",  "Democratic", 37,
+  "House",  "after",  "Republican", 23
+) |>
+  group_by(chamber, time) |>
+  mutate(share = seats / sum(seats)) |>
+  ungroup()
+
+# Layout (mm) --------------------------------------------------------------
+bar_w_mm     <- 10    # width of each bar
+bar_gap_mm   <- 4     # space between the two bars
+full_h_mm    <- 40    # bar height for 100% of the seats
+bar_margin   <- 2     # space around the bars
+bar_line_mm  <- 0.3   # stroke width (display only)
+
+bar_parties <- c("Democratic", "Republican")
+max_share   <- max(legislature$share)
+chart_w <- 2 * bar_margin + 2 * bar_w_mm + bar_gap_mm
+chart_h <- 2 * bar_margin + max_share * full_h_mm
+base_y  <- chart_h - bar_margin          # bars stand on a common baseline
+
+rect_d <- function(x, y, w, h)
+  sprintf("M%.3f,%.3f L%.3f,%.3f L%.3f,%.3f L%.3f,%.3f Z", x, y, x + w, y, x + w, y + h, x, y + h)
+
+bar_files <- legislature |>
+  distinct(chamber, time) |>
+  mutate(file = file.path(out_dir, sprintf("legislature_%s_%s.svg", tolower(chamber), time)))
+
+for (i in seq_len(nrow(bar_files))) {
+  ch <- bar_files$chamber[i]; tm <- bar_files$time[i]
+  d <- legislature |>
+    filter(chamber == ch, time == tm) |>
+    mutate(party = factor(party, levels = bar_parties)) |>
+    arrange(party)
+
+  paths <- vapply(seq_len(nrow(d)), function(k) {
+    h <- d$share[k] * full_h_mm
+    x <- bar_margin + (k - 1) * (bar_w_mm + bar_gap_mm)
+    sprintf('  <path id="%s_%s_%s" d="%s"/>', tolower(ch), tm, tolower(d$party[k]),
+            rect_d(x, base_y - h, bar_w_mm, h))
+  }, character(1))
+
+  writeLines(c(
+    '<?xml version="1.0" encoding="UTF-8" standalone="no"?>',
+    sprintf(paste0('<svg xmlns="http://www.w3.org/2000/svg" version="1.1" ',
+                   'width="%.3fmm" height="%.3fmm" viewBox="0 0 %.3f %.3f">'),
+            chart_w, chart_h, chart_w, chart_h),
+    sprintf('<g fill="none" stroke="black" stroke-width="%.2f" stroke-linejoin="round">', bar_line_mm),
+    paths,
+    "</g>",
+    "</svg>"), bar_files$file[i])
+}
+
+legislature |> select(chamber, time, party, seats, share)
+c(width_mm = chart_w, height_mm = chart_h)
+```
